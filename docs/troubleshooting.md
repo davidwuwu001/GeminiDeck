@@ -45,10 +45,22 @@ WEBCODEX_TOKEN="$(grep '^WEBCODEX_TOKEN=' ~/.config/webcodex/environment/server/
 ### 根因
 1. **缺少远端 Ingress 规则**：Named Tunnel（`webcodex-desktop` / `0ad02442-fbc5-4648-91da-5cdaa68bf3aa`）仅配了 DNS CNAME，若远端未配置 `webcodex.omji.top → http://127.0.0.1:55740`，请求会落入默认 503/404。
 2. **代理软件干扰 `cloudflared`**：Heysocks 全局/智能模式劫持 `cloudflared` 出站流量会导致隧道握手失败或频繁断连。
+3. **Named Tunnel 默认走 QUIC + IPv6 且页面频繁跳“重连中 / `network_disconnected`”**：
+   - WebCodex 仅对 Quick Tunnel 强制 `--protocol http2`，对 Named Tunnel 保留了 `cloudflared` 默认 `auto`（即 QUIC/UDP 7844 + IPv4/IPv6 混用），国内网络叠加代理 TUN 下极易大量丢弃 QUIC Initial 包并断连。
+   - 同时 `webcodex-server` 定时用 `reqwest` 向 `https://webcodex.omji.top` 发自检探针（硬编码 **3 秒超时、0 次重试**，单次超时即刻置 `network_ready = false` 触发页面重连）；若 `server/webcodex.env` 未配代理，直连 CF Anycast（含 IPv6）超时率可达 ~40%。
 
 ### 解法
 - 确认 Cloudflare Tunnel 远端 Ingress 包含：`webcodex.omji.top → http://127.0.0.1:55740` + 兜底 `http_status:404`。
-- Heysocks 自定义规则中保持 `cloudflared` 与 Cloudflare Tunnel 网段直连（见 `templates/heysocks-rules.txt`），隧道协议使用 `http2`。
+- Heysocks 自定义规则中保持 `cloudflared` 与 Cloudflare Tunnel 网段直连（见 `templates/heysocks-rules.txt`）。
+- 部署 `~/.local/state/webcodex/cloudflared-http2-wrapper`（`0700`，模板见 `templates/cloudflared-http2-wrapper`），在 `~/.config/webcodex/environment/server/webcodex.env` 中追加（**注意 `webcodex.env` 仅允许全大写变量名，切勿写小写 `no_proxy`**）：
+  ```env
+  WEBCODEX_CLOUDFLARED_BIN=/Users/Zhuanz/.local/state/webcodex/cloudflared-http2-wrapper
+  HTTPS_PROXY=http://127.0.0.1:27890
+  HTTP_PROXY=http://127.0.0.1:27890
+  NO_PROXY=127.0.0.1,localhost,::1
+  ```
+  （`cloudflared` 启动前会被 `env_clear()` 清空环境，因此不受 `HTTPS_PROXY` 影响、继续直连 IPv4 TCP 7844；而 `webcodex-server` 的 3 秒探针会走 Heysocks，稳定在 0.6s 内返回。）
+- 用官方命令重启 Server 生效：`webcodex environment restart server --environment-dir ~/.config/webcodex/environment --json`。
 - 自检公网入口：`curl -s -o /dev/null -w "%{http_code}\n" https://webcodex.omji.top/.well-known/oauth-protected-resource` 应返回 `200`。
 
 ---

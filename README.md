@@ -49,6 +49,7 @@ python3 /Users/Zhuanz/Documents/project/gemini-mcp/scripts/doctor.py
 | Desktop ACP 同步配置 | `~/Library/Application Support/dev.webcodex.desktop/coding-agents.json` | 与 `runner.toml` 保持一致防桌面端覆盖 |
 | Server 数据库 | `~/.config/webcodex/environment/server/data/webcodex.db` | OAuth 客户端与刷新令牌状态 |
 | Server Bootstrap 凭据 | `~/.config/webcodex/environment/server/webcodex.env` | 含 `WEBCODEX_TOKEN`（`oauth` 管理命令使用） |
+| `cloudflared` HTTP/2 包装器 | `~/.local/state/webcodex/cloudflared-http2-wrapper` | `0700`，通过 `WEBCODEX_CLOUDFLARED_BIN` 强制 IPv4 + HTTP/2 |
 | 19 权限 Manual OAuth 凭据 | `~/.config/webcodex/environment/gemini-named-oauth-client.json` | `0600`，多账号复用同一 Client ID / Secret |
 | 19 权限登录 PAT | `~/.config/webcodex/environment/gemini-full-scopes-pat.json` | `0600`，授权页登录与本地体检使用 |
 | 插电防休眠 LaunchAgent | `~/Library/LaunchAgents/local.zhuanz.webcodex-ac-keepawake.plist` | `/usr/bin/caffeinate -s` |

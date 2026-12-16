@@ -1,0 +1,22 @@
+#!/bin/sh
+# 强制 Named Tunnel 使用 IPv4 + HTTP/2 (TCP 7844)，避免国内网络/代理下 QUIC(UDP) 与 IPv6 抖动断连。
+# 对应部署路径：~/.local/state/webcodex/cloudflared-http2-wrapper (chmod 0700)
+# 在 ~/.config/webcodex/environment/server/webcodex.env 中设置：
+#   WEBCODEX_CLOUDFLARED_BIN=/Users/<USER>/.local/state/webcodex/cloudflared-http2-wrapper
+BIN="/Users/Zhuanz/.local/state/webcodex/tools/cloudflared/2026.7.3/darwin-arm64/cloudflared"
+if [ "${1:-}" = "tunnel" ]; then
+  shift
+  has_proto=0
+  for arg in "$@"; do
+    if [ "$arg" = "--protocol" ]; then
+      has_proto=1
+      break
+    fi
+  done
+  if [ "$has_proto" -eq 0 ]; then
+    exec "$BIN" tunnel --protocol http2 --edge-ip-version 4 "$@"
+  else
+    exec "$BIN" tunnel --edge-ip-version 4 "$@"
+  fi
+fi
+exec "$BIN" "$@"

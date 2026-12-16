@@ -23,6 +23,7 @@ from typing import Any
 WEBCODEX_CLI = "/Applications/WebCodex Desktop.app/Contents/Resources/webcodex-runtime/webcodex"
 ENV_DIR = os.path.expanduser("~/.config/webcodex/environment")
 RUNNER_TOML = os.path.join(ENV_DIR, "runner.toml")
+SERVER_ENV = os.path.join(ENV_DIR, "server/webcodex.env")
 CODING_AGENTS_JSON = os.path.expanduser(
     "~/Library/Application Support/dev.webcodex.desktop/coding-agents.json"
 )
@@ -351,12 +352,30 @@ def check_config_consistency() -> CheckResult:
     else:
         problems.append("coding-agents.json missing")
 
+    if os.path.isfile(SERVER_ENV):
+        env_map: dict[str, str] = {}
+        with open(SERVER_ENV, encoding="utf-8") as fh:
+            for line in fh:
+                s = line.strip()
+                if s and not s.startswith("#") and "=" in s:
+                    k, v = s.split("=", 1)
+                    env_map[k.strip()] = v.strip()
+        cf_bin = env_map.get("WEBCODEX_CLOUDFLARED_BIN", "")
+        if not (cf_bin and os.path.isfile(cf_bin) and os.access(cf_bin, os.X_OK)):
+            problems.append("server/webcodex.env missing executable WEBCODEX_CLOUDFLARED_BIN")
+        if not env_map.get("HTTPS_PROXY"):
+            problems.append("server/webcodex.env missing HTTPS_PROXY for 3s self-probe")
+        if "127.0.0.1" not in env_map.get("NO_PROXY", ""):
+            problems.append("server/webcodex.env missing NO_PROXY for loopback")
+    else:
+        problems.append("server/webcodex.env missing")
+
     if problems:
         return CheckResult("config_consistency", "FAIL", "; ".join(problems))
     return CheckResult(
         "config_consistency",
         "OK",
-        f"shell.env+NO_PROXY ok, skills={len(roots)}, mcp={mcp_ids}, acp_concurrency={acp.get('max_concurrent_runs')}, wrappers synced",
+        f"shell.env+NO_PROXY ok, cf_http2+probe_proxy ok, skills={len(roots)}, mcp={mcp_ids}, acp_concurrency={acp.get('max_concurrent_runs')}, wrappers synced",
     )
 
 
