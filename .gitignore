@@ -1,0 +1,15 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.pem
+*.key
+*.db
+*.sqlite*
+*.log
+*secret*.json
+*token*.json
+*pat*.json
+runner.toml
+coding-agents.json

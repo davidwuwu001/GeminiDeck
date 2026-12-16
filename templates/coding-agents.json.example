@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "revision": 2,
+  "owner_id": "<YOUR_DESKTOP_OWNER_UUID>",
+  "profiles": [
+    {
+      "provider_id": "claude-code",
+      "name": "Claude Code",
+      "executable": "/Users/<USER>/.local/state/webcodex/acp-wrappers/claude-agent-acp",
+      "args": [],
+      "enabled": true,
+      "env_from_env": {
+        "HOME": "HOME",
+        "PATH": "PATH"
+      },
+      "allowed_config_options": [
+        "model",
+        "mode"
+      ]
+    },
+    {
+      "provider_id": "codex",
+      "name": "Codex",
+      "executable": "/Users/<USER>/.local/state/webcodex/acp-wrappers/codex-acp",
+      "args": [],
+      "enabled": true,
+      "env_from_env": {
+        "HOME": "HOME",
+        "PATH": "PATH"
+      },
+      "allowed_config_options": [
+        "model",
+        "mode"
+      ]
+    }
+  ],
+  "managed_ids": [
+    "claude-code",
+    "codex"
+  ],
+  "global_settings": null
+}

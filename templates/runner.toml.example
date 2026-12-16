@@ -1,0 +1,108 @@
+# 脱敏模板：对应本机 ~/.config/webcodex/environment/runner.toml
+# 恢复时切勿覆盖原有的 client_id / owner / token / allowed_roots，按需合并对应配置段。
+
+client_id = "<YOUR_RUNNER_CLIENT_ID>"
+owner = "<YOUR_USERNAME>"
+poll_interval_ms = 1000
+project_registry_dir = "/Users/<USER>/.config/webcodex/environment/project-registry"
+server_url = "http://127.0.0.1:56913"
+token = "<REDACTED_RUNNER_TOKEN>"
+transport = "websocket"
+
+[acp]
+max_concurrent_runs = 4
+
+[[acp.agents]]
+allowed_config_options = ["model", "mode"]
+args = []
+desktop_owner = "<YOUR_DESKTOP_OWNER_UUID>"
+executable = "/Users/<USER>/.local/state/webcodex/acp-wrappers/claude-agent-acp"
+id = "claude-code"
+name = "Claude Code"
+
+[acp.agents.env_from_env]
+HOME = "HOME"
+PATH = "PATH"
+
+[[acp.agents]]
+allowed_config_options = ["model", "mode"]
+args = []
+desktop_owner = "<YOUR_DESKTOP_OWNER_UUID>"
+executable = "/Users/<USER>/.local/state/webcodex/acp-wrappers/codex-acp"
+id = "codex"
+name = "Codex"
+
+[acp.agents.env_from_env]
+HOME = "HOME"
+PATH = "PATH"
+
+[capabilities]
+async_jobs = true
+async_shell_jobs = true
+file_read = true
+file_write = true
+git = true
+jobs = true
+lsp_call_hierarchy = true
+lsp_read_only_navigation = true
+persistent_shell = false
+project_lifecycle = false
+project_path_registration = false
+shell = true
+ssh_persistent_shell = false
+ssh_shell = false
+structured_execution_jobs = true
+structured_process_argv = true
+structured_script_payload = true
+structured_validation_argv = true
+
+[instructions]
+files = ["/Users/<USER>/.claude/CLAUDE.md"]
+
+[policy]
+allow_cwd_anywhere = false
+allow_raw_shell = true
+allowed_roots = [
+  "/Users/<USER>/Documents/project/个人知识库系统",
+  "/Users/<USER>/Documents/project/wuren-projects"
+]
+max_output_bytes = 262144
+max_timeout_secs = 3600
+
+[skills]
+roots = ["/Users/<USER>/.skillshub"]
+
+[ssh.resources.pub-118]
+host = "pub-118"
+
+[ssh.resources.pub-47]
+host = "pub-47"
+
+[ssh.resources.pub-14]
+host = "pub-14"
+
+[ssh.resources.pub-47-84]
+host = "pub-47-84"
+
+[ssh.resources.pub-43]
+host = "pub-43"
+
+[ssh.resources.pub-43-106]
+host = "pub-43-106"
+
+[mcp]
+request_timeout_secs = 30
+max_tool_description_bytes = 65536
+
+[[mcp.providers]]
+id = "codex-cu"
+name = "Codex Computer Use"
+executable = "/Users/<USER>/.local/state/webcodex/codex-cu-mcp/bin/codex-cu-mcp"
+args = []
+env_from_env = { HOME = "HOME", PATH = "PATH", USER = "USER" }
+timeout_secs = 60
+
+[shell.env]
+PATH = "/Users/<USER>/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+NO_PROXY = "127.0.0.1,localhost,::1"
+no_proxy = "127.0.0.1,localhost,::1"

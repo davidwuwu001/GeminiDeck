@@ -1,0 +1,5 @@
+#!/bin/sh
+export PATH="/Users/Zhuanz/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export NO_PROXY="${NO_PROXY:-127.0.0.1,localhost,::1}"
+export no_proxy="${no_proxy:-127.0.0.1,localhost,::1}"
+exec /opt/homebrew/bin/node "/opt/homebrew/bin/codex-acp" "$@"

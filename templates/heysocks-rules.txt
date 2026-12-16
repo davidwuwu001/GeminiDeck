@@ -1,0 +1,9 @@
+# Heysocks 自定义路由规则（确保 cloudflared 隧道直连，海外域名走代理）
+- GEOIP,private,DIRECT
+- GEOSITE,cn,DIRECT
+- GEOIP,cn,DIRECT
+- PROCESS-NAME,cloudflared,DIRECT
+- DOMAIN-SUFFIX,argotunnel.com,DIRECT
+- IP-CIDR,198.41.192.0/24,DIRECT
+- IP-CIDR,198.41.200.0/24,DIRECT
+- FINAL,Proxy
