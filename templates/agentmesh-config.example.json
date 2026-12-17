@@ -1,0 +1,50 @@
+{
+  "listen_addr": "127.0.0.1:57100",
+  "public_origin": "https://agent.omji.top",
+  "state_dir": "/Users/<USER>/.local/state/agentmesh",
+  "response_mode": "text_only",
+  "allow_dcr": false,
+  "enable_probe": true,
+  "smart_wait_secs": 35,
+  "min_wait_secs": 15,
+  "max_concurrency": 4,
+  "path_env": "/Users/<USER>/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+  "no_proxy_env": "127.0.0.1,localhost,::1",
+  "default_project": "gemini-mcp",
+  "projects": [
+    { "id": "gemini-mcp", "name": "gemini-mcp", "path": "/Users/<USER>/Documents/project/gemini-mcp" },
+    { "id": "kb", "name": "个人知识库系统", "path": "/Users/<USER>/Documents/project/个人知识库系统" },
+    { "id": "wuren", "name": "wuren-projects", "path": "/Users/<USER>/Documents/project/wuren-projects" }
+  ],
+  "allowed_roots": [
+    "/Users/<USER>/Documents/project",
+    "/Users/<USER>/.codex/worktrees",
+    "/Users/<USER>/.skillshub"
+  ],
+  "ssh_hosts": ["pub-118", "pub-47", "pub-14", "pub-47-84", "pub-43", "pub-43-106"],
+  "skills_roots": ["/Users/<USER>/.skillshub"],
+  "browser_harness_bin": "/Users/<USER>/.local/bin/browser-harness",
+  "codex_cu_bin": "/Users/<USER>/.local/state/webcodex/codex-cu-mcp/bin/codex-cu-mcp",
+  "agents": [
+    {
+      "id": "codex",
+      "default_model": "gpt-6.3-astra",
+      "name": "Codex",
+      "engine": "acp",
+      "acp_command": "/opt/homebrew/bin/node",
+      "acp_args": ["/opt/homebrew/bin/codex-acp"],
+      "cli_command": "/opt/homebrew/bin/codex",
+      "allow_fallback": true
+    },
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "engine": "acp",
+      "acp_command": "/opt/homebrew/bin/node",
+      "acp_args": ["/opt/homebrew/bin/claude-agent-acp"],
+      "cli_command": "/Users/<USER>/.local/bin/claude",
+      "default_model": "qoder/mmodel_latest",
+      "allow_fallback": true
+    }
+  ]
+}

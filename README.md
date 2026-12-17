@@ -1,76 +1,98 @@
-# Gemini MCP 本机基线与运维仓（基于 WebCodex Desktop）
+# Gemini ↔ Mac MCP 工作台
 
-本目录沉淀将 **Google Gemini（网页 / Mac App / 手机 App）** 通过固定域名 **`https://webcodex.omji.top/mcp`** 接入本机 macOS 的完整基线、避坑手册、脱敏配置模板与一键体检脚本。
+本目录管理两套可并行的本机 MCP 服务，供 **Google Gemini（网页 / Mac App / 手机 App）** 连接用户的本机 macOS：
 
-> **安全原则**：本仓库只存放脱敏模板、路径索引和运维脚本，**严禁存放任何明文 PAT、OAuth Client Secret、Cloudflare Token、Runner Token 或 SSH 私钥**。
+- **AgentMesh（主用）**：`https://agent.omji.top/mcp`，本机 `127.0.0.1:57100`。Go 单二进制、9 个紧凑工具、共享手动 OAuth 客户端、两账号完整授权。
+- **WebCodex Desktop（保留退路 / A/B 基线）**：`https://webcodex.omji.top/mcp`，保留原有 19 项权限、项目、Skills、浏览器扩展与其他工具，不随 AgentMesh 改造而删除。
+- **AgentMesh macOS App（本机控制台）**：`macapp/AgentMesh.app`，连接本机 `127.0.0.1:57100`，提供状态总览、任务派发、运行队列、项目与诊断；正式图标由 `macapp/make-app-icon.swift` 生成（节点网格「A」形）。
 
-## 整体链路架构
+> **安全原则**：仅在本仓库保存脱敏模板、路径索引与体检脚本。PAT、OAuth Client Secret、Cloudflare Token、SSH 私钥与运行令牌都保存在本机 `0600` 文件中，禁止写入仓库或输出到终端。
+
+## 当前链路
 
 ```text
-Google Gemini (Web / Mac App / Mobile App，多账号)
-        │  HTTPS + OAuth 2.0 (19 scopes, 共享 Manual Client)
+Gemini Web / Mac App / Mobile App（两个 Google 账号）
+        │ HTTPS + OAuth 2.0（共享手动客户端，精确 Google 回调）
         ▼
-Cloudflare Edge (webcodex.omji.top → CNAME webcodex-desktop tunnel)
-        │  cloudflared (http2，Heysocks 规则直连，不走代理)
+Cloudflare Named Tunnel agentmesh-mac（agent.omji.top）
+        │ cloudflared HTTP/2 + IPv4，本机代理规则直连
         ▼
-WebCodex Server (127.0.0.1:56913 / 专用 CF OAuth 入口 127.0.0.1:55740)
-        │  WebSocket
-        ▼
-WebCodex Runner (device-f3637cdcfb324ad9，LaunchAgent 受管 Owned)
-  ├── 项目与 Shell (`[shell.env]` 含完整 PATH + 本地 NO_PROXY)
-  ├── 本地 Skills (`~/.skillshub`, 121+ skills，含 `browser-harness`)
-  ├── 本地 MCP (`mcp_tool` → `codex-cu` 桌面后台控制)
-  ├── 浏览器控制 (`browser-harness` CDP 常驻 / WebCodex 托管浏览器 + Browser Bridge 扩展)
-  ├── 桌面兜底 (`computer:*`，已授屏幕录制 + 辅助功能)
-  ├── 远程 SSH (`pub-118`, `pub-47`, `pub-14`, `pub-47-84`, `pub-43`, `pub-43-106`)
-  └── 并行编码代理 (ACP 包装脚本 → `codex` + `claude-code`, `max_concurrent_runs = 4`)
+AgentMesh Server 127.0.0.1:57100（LaunchAgent 常驻）
+  ├── Warm ACP Pool → codex-acp / claude-agent-acp
+  ├── workspace_read / workspace_edit（项目白名单）
+  ├── shell_exec（本地 + 6 台 SSH 别名）
+  ├── browser_verify（browser-harness / Chrome CDP）
+  ├── desktop_control（codex-cu / macOS 辅助功能）
+  └── skills_use（~/.skillshub）
 ```
 
 ## 快速体检
 
-WebCodex 升级、系统重启或排查异常后，直接运行一键体检：
+构建并启动原生 macOS App：
 
 ```bash
-python3 /Users/Zhuanz/Documents/project/gemini-mcp/scripts/doctor.py
+./macapp/build-macos-app.sh
 ```
 
-常用参数：
-- `--skip-acp`：跳过实连 ACP 握手（约 1 秒完成基础检查）
-- `--json`：输出机器可读 JSON 报告
+首次打开 App 时，在安全输入框填写本机授权口令。App 只把口令发送到本机 AgentMesh，不在 App 数据目录保存。
 
-## 本机关键路径索引
+```bash
+python3 scripts/agentmesh-doctor.py --agents
+python3 scripts/doctor.py
+```
 
-| 组件 | 实际路径 | 说明 |
-| --- | --- | --- |
-| WebCodex CLI | `/Applications/WebCodex Desktop.app/Contents/Resources/webcodex-runtime/webcodex` | v0.5.1 |
-| WebCodex Runner | `/Applications/WebCodex Desktop.app/Contents/Resources/webcodex-runtime/webcodex-runner` | `device-f3637cdcfb324ad9`，需辅助功能权限 |
-| WebCodex 外层 App | `/Applications/WebCodex Desktop.app` | `dev.webcodex.desktop`，需完全磁盘访问权限 |
-| Runner 配置 | `~/.config/webcodex/environment/runner.toml` | SSH / `[mcp]` / `[shell.env]` / `[acp]` / `[skills]` |
-| Desktop ACP 同步配置 | `~/Library/Application Support/dev.webcodex.desktop/coding-agents.json` | 与 `runner.toml` 保持一致防桌面端覆盖 |
-| Server 数据库 | `~/.config/webcodex/environment/server/data/webcodex.db` | OAuth 客户端与刷新令牌状态 |
-| Server Bootstrap 凭据 | `~/.config/webcodex/environment/server/webcodex.env` | 含 `WEBCODEX_TOKEN`（`oauth` 管理命令使用） |
-| `cloudflared` HTTP/2 包装器 | `~/.local/state/webcodex/cloudflared-http2-wrapper` | `0700`，通过 `WEBCODEX_CLOUDFLARED_BIN` 强制 IPv4 + HTTP/2 |
-| 19 权限 Manual OAuth 凭据 | `~/.config/webcodex/environment/gemini-named-oauth-client.json` | `0600`，多账号复用同一 Client ID / Secret |
-| 19 权限登录 PAT | `~/.config/webcodex/environment/gemini-full-scopes-pat.json` | `0600`，授权页登录与本地体检使用 |
-| 插电防休眠 LaunchAgent | `~/Library/LaunchAgents/local.zhuanz.webcodex-ac-keepawake.plist` | `/usr/bin/caffeinate -s` |
-| `codex-cu` 代理 | `~/.local/state/webcodex/codex-cu-mcp/bin/codex-cu-mcp` | 复用 ChatGPT 内置 Node 与 `Codex Computer Use.app` |
-| ACP 包装脚本 | `~/.local/state/webcodex/acp-wrappers/{codex-acp,claude-agent-acp}` | `0700`，注入完整 `PATH` 与本地 `NO_PROXY` |
-| Chrome 扩展桥接 | `~/.local/state/webcodex/browser-bridge/` | `WebCodex Browser Bridge`（ID: `pjhnlafbcbgcgjpkfiomhjnhpnaohgcg`） |
-| 运维 Skill | `~/.skillshub/webcodex-gemini-ops/SKILL.md` | 已软链到 `~/.codex/skills`、`~/.claude/skills`、`~/.agents/skills` |
+- `agentmesh-doctor.py` 只访问 `127.0.0.1:57100`，默认检查协议、工具列表与 `shell_exec`；加 `--agents` 会实跑 Codex + Claude Code 并行及 Codex 同会话续接。
+- `doctor.py` 检查旧 WebCodex 链路，保留作退路。
+- 本地凭据位于 `~/.local/state/agentmesh/auth-secret.json`（`0600`）；不要打印、提交或发送给他人。
 
-## 能力矩阵与分工
+## 当前能力与边界
 
-| 场景 | 首选链路 | 备用链路 | 边界说明 |
-| --- | --- | --- | --- |
-| 桌面原生 App 控制 | `mcp_tool` → `codex-cu` | WebCodex `computer:*` | `codex-cu` 后台不抢鼠标；其浏览器标签 API 在 Codex 外不可用 |
-| Chrome 网页控制 | `load_skill("browser-harness")` + `run_shell` | WebCodex `browser:*` + Browser Bridge | 受限域名（如 `xiaohongshu.com`）可能被 Gemini 平台侧拦截 |
-| 服务器运维 | 静态 SSH 资源（6 台） | — | 复用本机 `~/.ssh/config`，用完清空 `execution_context` |
-| 本地工作流 Skill | `load_skill`（`~/.skillshub`） | — | 121+ Skill 已挂载，`run_shell` 含完整 `PATH` |
-| 编码子代理 | `start_coding_agent`（`codex` / `claude-code`） | CLI 非交互调用 | 支持并行（上限 4），`allowed_config_options = ["model", "mode"]` |
+| 能力 | 入口 | 验证状态 |
+|---|---|---|
+| 本地/SSH 命令 | `shell_exec` | 本地 echo 中位约 12 ms；`pub-118` 只读返回 `ssh_ok` |
+| 工作区批量读/编辑 | `workspace_read` / `workspace_edit` | 批量读、临时文件写读删通过；路径白名单与符号链接反例有单测 |
+| Codex + Claude 子代理 | `agent_run` / `agent_manage` | 实机并行返回预期标记；Codex 热续接通过；ACP 权限默认拒绝 |
+| Chrome 页面验收 | `browser_verify` | `tabs` / `eval` / `console` / `screenshot` 通过；依赖 browser-harness 守护进程与本机 TCC 权限 |
+| macOS 桌面验收 | `desktop_control` | Finder 截图压缩通过；依赖 codex-cu 与辅助功能 |
+| SkillHub | `skills_use` | `browser-harness` 索引命中；按节读取通过 |
+| 多账号 OAuth | `agentmesh oauth stats` | 当前 1 个客户端、2 个已登记 Google 回调、2 个有效刷新令牌 |
 
-## 文档导航
+**重要限制**
 
-- 排障与防坑手册：[docs/troubleshooting.md](docs/troubleshooting.md)
-- Gemini 指令模板（Gem / Saved Info）：[docs/gemini-instructions.md](docs/gemini-instructions.md)
-- 脱敏配置模板：[templates/](templates/)
-- 后续演进与观察项：[TODO.md](TODO.md)
+- AgentMesh 主二进制需在 macOS「隐私与安全性」中获得 **完全磁盘访问权限**（或至少允许访问“文稿”文件夹）。二进制已用固定 Apple Development 身份签名，后续重建应使用 `scripts/build-agentmesh.sh`，授权可跨重建保留。
+- `browser-harness` 需要本机 Chrome 的远程调试已开启并保持守护进程运行；首次配置或重启后可用 `browser-harness doctor --json` 检查。
+- `shell_exec` 是用户权限的 Shell，不是隔离沙箱；写操作、删除、重启服务前必须确认。
+- `workspace_read` / `workspace_edit` 有项目根目录白名单；批量编辑逐文件原子写，不保证跨文件事务。
+- 当前只启用 `codex-cu` 作为桌面桥，其他可选 MCP 桥默认不加载。
+
+## 关键路径
+
+| 组件 | 路径 |
+|---|---|
+| AgentMesh 二进制 | `~/.local/state/agentmesh/bin/agentmesh` |
+| AgentMesh 配置 | `~/.config/agentmesh/config.json` |
+| AgentMesh 运行状态 | `~/.local/state/agentmesh/`（`0600`，含 OAuth 状态与运行轨迹） |
+| AgentMesh LaunchAgent | `~/Library/LaunchAgents/local.zhuanz.agentmesh.plist` |
+| Tunnel LaunchAgent | `~/Library/LaunchAgents/local.zhuanz.agentmesh-tunnel.plist` |
+| Tunnel 配置 | `~/.config/agentmesh/cloudflared.yml` |
+| 重建脚本 | `scripts/build-agentmesh.sh` |
+| WebCodex 旧链路 | `/Applications/WebCodex Desktop.app/Contents/Resources/webcodex-runtime/webcodex` |
+| 插电防休眠 | `~/Library/LaunchAgents/local.zhuanz.webcodex-ac-keepawake.plist` |
+| macOS App 源码 | `macapp/AgentMeshApp/Sources/AgentMeshApp/AgentMeshApp.swift` |
+| macOS App 构建脚本 | `macapp/build-macos-app.sh` |
+
+## 账号与运维
+
+- 重建部署：运行 `scripts/build-agentmesh.sh`（会依次执行 race 测试、vet、构建和固定证书签名），然后把 `~/.local/state/agentmesh/bin/agentmesh.next` 替换为 `agentmesh` 并执行 `launchctl kickstart -k gui/$(id -u)/local.zhuanz.agentmesh`。固定签名可保留已有 TCC 授权。
+- 增加第 3 个 Gemini 账号：先在 Gemini 连接器页面复制该账号的 `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-...` 回调；停止 AgentMesh 服务后用 `agentmesh oauth add-redirect-uri --uri <URI>` 追加，再启动服务；用同一手动客户端登录授权。**不要重建或替换共享客户端**，否则旧令牌会被吊销。
+- OAuth 动态注册默认关闭；公共入口只接受 `agent.omji.top` 对应资源和已登记回调。
+- 修改配置 / 重新部署后检查 `curl -fsS http://127.0.0.1:57100/healthz` 与公网 `.well-known/*`、`/mcp` 未授权 401。
+
+## 文档
+
+- [Gemini 指令模板](docs/gemini-instructions.md)
+- [AgentMesh v1 技术设计](docs/specs/agentmesh-v1-design.md)
+- [验收记录与实测数据](docs/changelog.md)
+- [双系统 A/B 基准报告](docs/benchmarks/agentmesh-ab-20261217.json)
+- [旧 WebCodex 排障手册](docs/troubleshooting.md)
+- [任务跟踪](TODO.md)

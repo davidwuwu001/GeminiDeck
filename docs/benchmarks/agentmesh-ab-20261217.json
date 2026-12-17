@@ -1,0 +1,1192 @@
+{
+  "schema": "agentmesh-benchmark/1",
+  "redaction": "no tokens, cookies, paths or command output are included",
+  "environment": {
+    "timestamp": "2026-12-17T00:28:16+00:00",
+    "host": "arm64",
+    "os": "Darwin 27.2.0",
+    "python": "3.15.2",
+    "repo_head": "ce8f96c",
+    "loadavg": [
+      5.82958984375,
+      4.74462890625,
+      5.19482421875
+    ]
+  },
+  "caveats": [
+    "Loopback only: measures local MCP services, not Gemini web/app end-to-end timing.",
+    "Web page timing samples include model reasoning, approval and network; not covered here."
+  ],
+  "services": {
+    "agentmesh": {
+      "port": 57100,
+      "tools": 9,
+      "tasks": {
+        "tools/list": {
+          "requests": 15,
+          "success": 15,
+          "success_rate": 1.0,
+          "latency_ms": {
+            "p50": 1.03,
+            "p90": 1.5,
+            "p95": 1.5,
+            "p99": 1.68,
+            "min": 0.53,
+            "max": 1.68
+          },
+          "bytes": {
+            "min": 4564,
+            "p50": 4565,
+            "max": 4565
+          },
+          "passed": 15,
+          "samples": [
+            {
+              "round": 1,
+              "ok": true,
+              "ms": 0.53,
+              "bytes": 4564,
+              "passed": true
+            },
+            {
+              "round": 2,
+              "ok": true,
+              "ms": 0.86,
+              "bytes": 4564,
+              "passed": true
+            },
+            {
+              "round": 3,
+              "ok": true,
+              "ms": 0.65,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 4,
+              "ok": true,
+              "ms": 1.68,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 5,
+              "ok": true,
+              "ms": 0.9,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 6,
+              "ok": true,
+              "ms": 1.5,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 7,
+              "ok": true,
+              "ms": 1.03,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 8,
+              "ok": true,
+              "ms": 0.56,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 9,
+              "ok": true,
+              "ms": 0.69,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 10,
+              "ok": true,
+              "ms": 1.23,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 11,
+              "ok": true,
+              "ms": 1.07,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 12,
+              "ok": true,
+              "ms": 1.15,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 13,
+              "ok": true,
+              "ms": 1.1,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 14,
+              "ok": true,
+              "ms": 1.18,
+              "bytes": 4565,
+              "passed": true
+            },
+            {
+              "round": 15,
+              "ok": true,
+              "ms": 0.94,
+              "bytes": 4565,
+              "passed": true
+            }
+          ]
+        },
+        "echo": {
+          "requests": 15,
+          "success": 15,
+          "success_rate": 1.0,
+          "latency_ms": {
+            "p50": 6.2,
+            "p90": 6.59,
+            "p95": 6.59,
+            "p99": 6.84,
+            "min": 5.25,
+            "max": 6.84
+          },
+          "bytes": {
+            "min": 197,
+            "p50": 198,
+            "max": 198
+          },
+          "passed": 15,
+          "samples": [
+            {
+              "round": 1,
+              "ok": true,
+              "ms": 6.35,
+              "bytes": 197,
+              "passed": true
+            },
+            {
+              "round": 2,
+              "ok": true,
+              "ms": 6.18,
+              "bytes": 197,
+              "passed": true
+            },
+            {
+              "round": 3,
+              "ok": true,
+              "ms": 5.25,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 4,
+              "ok": true,
+              "ms": 6.2,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 5,
+              "ok": true,
+              "ms": 6.14,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 6,
+              "ok": true,
+              "ms": 6.35,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 7,
+              "ok": true,
+              "ms": 6.84,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 8,
+              "ok": true,
+              "ms": 6.12,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 9,
+              "ok": true,
+              "ms": 5.57,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 10,
+              "ok": true,
+              "ms": 6.26,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 11,
+              "ok": true,
+              "ms": 6.42,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 12,
+              "ok": true,
+              "ms": 6.59,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 13,
+              "ok": true,
+              "ms": 5.78,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 14,
+              "ok": true,
+              "ms": 6.32,
+              "bytes": 198,
+              "passed": true
+            },
+            {
+              "round": 15,
+              "ok": true,
+              "ms": 6.08,
+              "bytes": 198,
+              "passed": true
+            }
+          ]
+        },
+        "git rev-parse": {
+          "requests": 15,
+          "success": 15,
+          "success_rate": 1.0,
+          "latency_ms": {
+            "p50": 15.56,
+            "p90": 16.51,
+            "p95": 16.51,
+            "p99": 17.4,
+            "min": 14.8,
+            "max": 17.4
+          },
+          "bytes": {
+            "min": 194,
+            "p50": 195,
+            "max": 195
+          },
+          "passed": 15,
+          "samples": [
+            {
+              "round": 1,
+              "ok": true,
+              "ms": 16.51,
+              "bytes": 194,
+              "passed": true
+            },
+            {
+              "round": 2,
+              "ok": true,
+              "ms": 15.33,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 3,
+              "ok": true,
+              "ms": 14.95,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 4,
+              "ok": true,
+              "ms": 15.9,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 5,
+              "ok": true,
+              "ms": 15.02,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 6,
+              "ok": true,
+              "ms": 15.56,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 7,
+              "ok": true,
+              "ms": 16.19,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 8,
+              "ok": true,
+              "ms": 15.55,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 9,
+              "ok": true,
+              "ms": 15.38,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 10,
+              "ok": true,
+              "ms": 16.21,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 11,
+              "ok": true,
+              "ms": 15.39,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 12,
+              "ok": true,
+              "ms": 17.4,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 13,
+              "ok": true,
+              "ms": 16.2,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 14,
+              "ok": true,
+              "ms": 15.86,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 15,
+              "ok": true,
+              "ms": 14.8,
+              "bytes": 195,
+              "passed": true
+            }
+          ]
+        },
+        "wc": {
+          "requests": 15,
+          "success": 15,
+          "success_rate": 1.0,
+          "latency_ms": {
+            "p50": 7.82,
+            "p90": 8.68,
+            "p95": 8.68,
+            "p99": 8.71,
+            "min": 7.45,
+            "max": 8.71
+          },
+          "bytes": {
+            "min": 194,
+            "p50": 195,
+            "max": 195
+          },
+          "passed": 15,
+          "samples": [
+            {
+              "round": 1,
+              "ok": true,
+              "ms": 8.68,
+              "bytes": 194,
+              "passed": true
+            },
+            {
+              "round": 2,
+              "ok": true,
+              "ms": 7.82,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 3,
+              "ok": true,
+              "ms": 7.85,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 4,
+              "ok": true,
+              "ms": 7.69,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 5,
+              "ok": true,
+              "ms": 8.23,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 6,
+              "ok": true,
+              "ms": 7.67,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 7,
+              "ok": true,
+              "ms": 7.77,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 8,
+              "ok": true,
+              "ms": 7.75,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 9,
+              "ok": true,
+              "ms": 7.91,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 10,
+              "ok": true,
+              "ms": 8.2,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 11,
+              "ok": true,
+              "ms": 7.77,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 12,
+              "ok": true,
+              "ms": 8.43,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 13,
+              "ok": true,
+              "ms": 7.45,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 14,
+              "ok": true,
+              "ms": 7.73,
+              "bytes": 195,
+              "passed": true
+            },
+            {
+              "round": 15,
+              "ok": true,
+              "ms": 8.71,
+              "bytes": 195,
+              "passed": true
+            }
+          ]
+        }
+      },
+      "overall": {
+        "requests": 63,
+        "success": 63,
+        "success_rate": 1.0,
+        "latency_ms": {
+          "p50": 6.59,
+          "p90": 15.86,
+          "p95": 16.2,
+          "p99": 16.51,
+          "min": 0.3,
+          "max": 17.4
+        },
+        "bytes": {
+          "min": 0,
+          "p50": 197,
+          "max": 4565
+        }
+      },
+      "ok": true
+    },
+    "webcodex": {
+      "port": 56913,
+      "tools": 31,
+      "tasks": {
+        "tools/list": {
+          "requests": 15,
+          "success": 15,
+          "success_rate": 1.0,
+          "latency_ms": {
+            "p50": 10.38,
+            "p90": 12.9,
+            "p95": 12.9,
+            "p99": 14.08,
+            "min": 6.37,
+            "max": 14.08
+          },
+          "bytes": {
+            "min": 62887,
+            "p50": 62888,
+            "max": 62888
+          },
+          "passed": 15,
+          "samples": [
+            {
+              "round": 1,
+              "ok": true,
+              "ms": 11.06,
+              "bytes": 62887,
+              "passed": true
+            },
+            {
+              "round": 2,
+              "ok": true,
+              "ms": 8.62,
+              "bytes": 62887,
+              "passed": true
+            },
+            {
+              "round": 3,
+              "ok": true,
+              "ms": 11.77,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 4,
+              "ok": true,
+              "ms": 11.84,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 5,
+              "ok": true,
+              "ms": 12.27,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 6,
+              "ok": true,
+              "ms": 8.94,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 7,
+              "ok": true,
+              "ms": 12.9,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 8,
+              "ok": true,
+              "ms": 7.57,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 9,
+              "ok": true,
+              "ms": 7.59,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 10,
+              "ok": true,
+              "ms": 9.61,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 11,
+              "ok": true,
+              "ms": 14.08,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 12,
+              "ok": true,
+              "ms": 10.38,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 13,
+              "ok": true,
+              "ms": 11.39,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 14,
+              "ok": true,
+              "ms": 8.27,
+              "bytes": 62888,
+              "passed": true
+            },
+            {
+              "round": 15,
+              "ok": true,
+              "ms": 6.37,
+              "bytes": 62888,
+              "passed": true
+            }
+          ]
+        },
+        "echo": {
+          "requests": 15,
+          "success": 15,
+          "success_rate": 1.0,
+          "latency_ms": {
+            "p50": 115.33,
+            "p90": 142.54,
+            "p95": 142.54,
+            "p99": 143.41,
+            "min": 87.07,
+            "max": 143.41
+          },
+          "bytes": {
+            "min": 234,
+            "p50": 235,
+            "max": 235
+          },
+          "passed": 15,
+          "samples": [
+            {
+              "round": 1,
+              "ok": true,
+              "ms": 105.92,
+              "bytes": 234,
+              "passed": true
+            },
+            {
+              "round": 2,
+              "ok": true,
+              "ms": 112.76,
+              "bytes": 234,
+              "passed": true
+            },
+            {
+              "round": 3,
+              "ok": true,
+              "ms": 141.06,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 4,
+              "ok": true,
+              "ms": 116.24,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 5,
+              "ok": true,
+              "ms": 115.83,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 6,
+              "ok": true,
+              "ms": 115.7,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 7,
+              "ok": true,
+              "ms": 114.7,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 8,
+              "ok": true,
+              "ms": 113.43,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 9,
+              "ok": true,
+              "ms": 111.92,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 10,
+              "ok": true,
+              "ms": 87.07,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 11,
+              "ok": true,
+              "ms": 112.87,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 12,
+              "ok": true,
+              "ms": 143.41,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 13,
+              "ok": true,
+              "ms": 142.54,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 14,
+              "ok": true,
+              "ms": 115.33,
+              "bytes": 235,
+              "passed": true
+            },
+            {
+              "round": 15,
+              "ok": true,
+              "ms": 116.95,
+              "bytes": 235,
+              "passed": true
+            }
+          ]
+        },
+        "git rev-parse": {
+          "requests": 15,
+          "success": 15,
+          "success_rate": 1.0,
+          "latency_ms": {
+            "p50": 113.74,
+            "p90": 122.36,
+            "p95": 122.36,
+            "p99": 165.25,
+            "min": 60.02,
+            "max": 165.25
+          },
+          "bytes": {
+            "min": 230,
+            "p50": 231,
+            "max": 231
+          },
+          "passed": 15,
+          "samples": [
+            {
+              "round": 1,
+              "ok": true,
+              "ms": 165.25,
+              "bytes": 230,
+              "passed": true
+            },
+            {
+              "round": 2,
+              "ok": true,
+              "ms": 87.07,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 3,
+              "ok": true,
+              "ms": 114.44,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 4,
+              "ok": true,
+              "ms": 115.81,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 5,
+              "ok": true,
+              "ms": 117.2,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 6,
+              "ok": true,
+              "ms": 122.36,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 7,
+              "ok": true,
+              "ms": 113.62,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 8,
+              "ok": true,
+              "ms": 87.46,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 9,
+              "ok": true,
+              "ms": 113.74,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 10,
+              "ok": true,
+              "ms": 113.55,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 11,
+              "ok": true,
+              "ms": 114.11,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 12,
+              "ok": true,
+              "ms": 60.02,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 13,
+              "ok": true,
+              "ms": 113.43,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 14,
+              "ok": true,
+              "ms": 115.39,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 15,
+              "ok": true,
+              "ms": 112.14,
+              "bytes": 231,
+              "passed": true
+            }
+          ]
+        },
+        "wc": {
+          "requests": 15,
+          "success": 15,
+          "success_rate": 1.0,
+          "latency_ms": {
+            "p50": 115.65,
+            "p90": 137.84,
+            "p95": 137.84,
+            "p99": 140.91,
+            "min": 84.95,
+            "max": 140.91
+          },
+          "bytes": {
+            "min": 231,
+            "p50": 232,
+            "max": 232
+          },
+          "passed": 15,
+          "samples": [
+            {
+              "round": 1,
+              "ok": true,
+              "ms": 112.29,
+              "bytes": 231,
+              "passed": true
+            },
+            {
+              "round": 2,
+              "ok": true,
+              "ms": 86.74,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 3,
+              "ok": true,
+              "ms": 116.12,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 4,
+              "ok": true,
+              "ms": 117.73,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 5,
+              "ok": true,
+              "ms": 116.24,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 6,
+              "ok": true,
+              "ms": 117.15,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 7,
+              "ok": true,
+              "ms": 84.95,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 8,
+              "ok": true,
+              "ms": 137.84,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 9,
+              "ok": true,
+              "ms": 111.52,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 10,
+              "ok": true,
+              "ms": 116.39,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 11,
+              "ok": true,
+              "ms": 112.52,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 12,
+              "ok": true,
+              "ms": 115.65,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 13,
+              "ok": true,
+              "ms": 140.91,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 14,
+              "ok": true,
+              "ms": 115.3,
+              "bytes": 232,
+              "passed": true
+            },
+            {
+              "round": 15,
+              "ok": true,
+              "ms": 111.71,
+              "bytes": 232,
+              "passed": true
+            }
+          ]
+        }
+      },
+      "overall": {
+        "requests": 63,
+        "success": 63,
+        "success_rate": 1.0,
+        "latency_ms": {
+          "p50": 112.76,
+          "p90": 122.36,
+          "p95": 141.06,
+          "p99": 143.41,
+          "min": 1.04,
+          "max": 165.25
+        },
+        "bytes": {
+          "min": 0,
+          "p50": 232,
+          "max": 62888
+        }
+      },
+      "ok": true
+    }
+  },
+  "baseline": {
+    "cwd": "repo (shared)",
+    "git_rev_parse_short_head": "ce8f96c",
+    "readme_md_bytes": 6243
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "order": [
+        "agentmesh",
+        "webcodex"
+      ]
+    },
+    {
+      "round": 2,
+      "order": [
+        "webcodex",
+        "agentmesh"
+      ]
+    },
+    {
+      "round": 3,
+      "order": [
+        "agentmesh",
+        "webcodex"
+      ]
+    },
+    {
+      "round": 4,
+      "order": [
+        "webcodex",
+        "agentmesh"
+      ]
+    },
+    {
+      "round": 5,
+      "order": [
+        "agentmesh",
+        "webcodex"
+      ]
+    },
+    {
+      "round": 6,
+      "order": [
+        "webcodex",
+        "agentmesh"
+      ]
+    },
+    {
+      "round": 7,
+      "order": [
+        "agentmesh",
+        "webcodex"
+      ]
+    },
+    {
+      "round": 8,
+      "order": [
+        "webcodex",
+        "agentmesh"
+      ]
+    },
+    {
+      "round": 9,
+      "order": [
+        "agentmesh",
+        "webcodex"
+      ]
+    },
+    {
+      "round": 10,
+      "order": [
+        "webcodex",
+        "agentmesh"
+      ]
+    },
+    {
+      "round": 11,
+      "order": [
+        "agentmesh",
+        "webcodex"
+      ]
+    },
+    {
+      "round": 12,
+      "order": [
+        "webcodex",
+        "agentmesh"
+      ]
+    },
+    {
+      "round": 13,
+      "order": [
+        "agentmesh",
+        "webcodex"
+      ]
+    },
+    {
+      "round": 14,
+      "order": [
+        "webcodex",
+        "agentmesh"
+      ]
+    },
+    {
+      "round": 15,
+      "order": [
+        "agentmesh",
+        "webcodex"
+      ]
+    }
+  ]
+}
