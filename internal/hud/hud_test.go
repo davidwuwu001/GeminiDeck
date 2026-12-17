@@ -91,3 +91,40 @@ func TestDesktopAndTunnelBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestV3LocalControlEndpointsRejectPublicTunnel(t *testing.T) {
+	stateDir := t.TempDir()
+	projDir := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.StateDir = stateDir
+	cfg.Projects = []config.Project{{ID: "test", Name: "Test", Path: projDir}}
+	cfg.DefaultProject = "test"
+	cfg.AllowedRoots = []string{projDir}
+
+	authSrv, _, err := oauth.NewServer("https://agent.omji.top", stateDir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := agent.NewManager(cfg)
+	defer mgr.Close()
+	mux := http.NewServeMux()
+	NewHandler(authSrv, mgr, true).RegisterRoutes(mux)
+
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{"GET", "/hud/api/permissions"},
+		{"POST", "/hud/api/permissions/decide"},
+		{"POST", "/hud/api/merge"},
+		{"POST", "/hud/api/cleanup"},
+	} {
+		req := httptest.NewRequest(tc.method, "https://agent.omji.top"+tc.path, strings.NewReader(`{}`))
+		req.Header.Set("CF-Connecting-IP", "203.0.113.10")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s from public tunnel expected 403, got %d", tc.method, tc.path, rec.Code)
+		}
+	}
+}

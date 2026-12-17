@@ -8,10 +8,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -20,11 +26,36 @@ import (
 )
 
 const (
-	maxReadBytesDefault = 24000
-	maxDiffBytesDefault = 24000
-	maxRGMatches        = 80
-	maxGlobMatches      = 200
+	maxReadBytesDefault    = 24000
+	maxDiffBytesDefault    = 24000
+	maxRGMatches           = 80
+	maxGlobMatches         = 200
+	maxRepoMapFilesDefault = 120
+	maxRepoMapFilesLimit   = 300
+	maxRepoMapBytesDefault = 24000
+	maxRepoMapFileSize     = 256 * 1024
 )
+
+var defaultSkipDirs = map[string]bool{
+	".git":         true,
+	"node_modules": true,
+	".venv":        true,
+	"target":       true,
+	".next":        true,
+	"dist":         true,
+	".build":       true,
+	"__pycache__":  true,
+}
+
+var symbolLinePatterns = map[string]*regexp.Regexp{
+	".py":    regexp.MustCompile(`^(?:async\s+def|def|class)\s+[A-Za-z_][A-Za-z0-9_]*[^
+:]*`),
+	".ts":    regexp.MustCompile(`^(?:export\s+(?:default\s+)?)?(?:async\s+function|function|class|interface|type|enum)\s+[A-Za-z_$][A-Za-z0-9_$]*`),
+	".tsx":   regexp.MustCompile(`^(?:export\s+(?:default\s+)?)?(?:async\s+function|function|class|interface|type|enum)\s+[A-Za-z_$][A-Za-z0-9_$]*`),
+	".js":    regexp.MustCompile(`^(?:export\s+(?:default\s+)?)?(?:async\s+function|function|class)\s+[A-Za-z_$][A-Za-z0-9_$]*`),
+	".swift": regexp.MustCompile(`^(?:(?:public|internal|private|fileprivate|open|final)\s+)*(?:class|struct|enum|protocol|actor|func)\s+[A-Za-z_][A-Za-z0-9_]*`),
+	".rs":    regexp.MustCompile(`^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:fn|struct|enum|trait|impl)\s+[A-Za-z_][A-Za-z0-9_]*`),
+}
 
 type ReadOp struct {
 	Op        string `json:"op"`
@@ -89,7 +120,7 @@ func (svc *Service) BatchRead(ctx context.Context, req ReadRequest) map[string]a
 	if len(req.Ops) > 64 {
 		return map[string]any{"error": "batch exceeds 64 operations"}
 	}
-	slots := make(chan struct{}, 4)
+	slots := make(chan struct{}, 12)
 	results := make([]ReadResultItem, len(req.Ops))
 	var wg sync.WaitGroup
 	for idx, op := range req.Ops {
@@ -220,6 +251,16 @@ func (svc *Service) execReadOp(ctx context.Context, project string, op ReadOp) R
 			return ReadResultItem{Op: op.Op, OK: false, Error: err.Error()}
 		}
 		return ReadResultItem{Op: op.Op, OK: true, Data: map[string]any{"log": strings.TrimSpace(out)}}
+	case "repo_map":
+		baseDir, err := svc.cfg.ResolveProjectPath(project, op.Path)
+		if err != nil {
+			return ReadResultItem{Op: op.Op, OK: false, Error: err.Error()}
+		}
+		data, err := svc.buildRepoMap(ctx, baseDir, op.Limit, op.MaxBytes)
+		if err != nil {
+			return ReadResultItem{Op: op.Op, OK: false, Error: err.Error()}
+		}
+		return ReadResultItem{Op: op.Op, OK: true, Data: data}
 	default:
 		return ReadResultItem{Op: op.Op, OK: false, Error: fmt.Sprintf("unsupported op %q", op.Op)}
 	}
@@ -399,38 +440,257 @@ func globFiles(baseDir, pattern string, limit int) ([]string, bool, error) {
 	}
 	matches := make([]string, 0, 32)
 	truncated := false
-	skipDirs := map[string]bool{".git": true, "node_modules": true, ".venv": true, "target": true, ".next": true, "dist": true}
-	err := filepath.WalkDir(baseDir, func(path string, entry fs.DirEntry, walkErr error) error {
+	err := filepath.WalkDir(baseDir, func(p string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
 		}
 		if entry.IsDir() {
-			if path != baseDir && skipDirs[entry.Name()] {
+			if p != baseDir && defaultSkipDirs[entry.Name()] {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		rel, err := filepath.Rel(baseDir, path)
+		rel, err := filepath.Rel(baseDir, p)
 		if err != nil {
 			return nil
 		}
-		if pattern != "" {
-			ok, _ := filepath.Match(pattern, entry.Name())
-			if !ok {
-				ok, _ = filepath.Match(pattern, rel)
-			}
-			if !ok {
-				return nil
-			}
+		relSlash := filepath.ToSlash(rel)
+		if pattern != "" && !matchGlobPattern(pattern, relSlash, entry.Name()) {
+			return nil
 		}
 		if len(matches) >= limit {
 			truncated = true
 			return fs.SkipAll
 		}
-		matches = append(matches, rel)
+		matches = append(matches, relSlash)
 		return nil
 	})
 	return matches, truncated, err
+}
+
+func matchGlobPattern(pattern, relSlash, baseName string) bool {
+	pat := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(pattern)), "./")
+	if pat == "" {
+		return true
+	}
+	if !strings.Contains(pat, "/") {
+		if ok, _ := path.Match(pat, baseName); ok {
+			return true
+		}
+	}
+	return matchDoublestar(strings.Split(pat, "/"), strings.Split(relSlash, "/"))
+}
+
+func matchDoublestar(patSegs, pathSegs []string) bool {
+	for len(patSegs) > 0 {
+		if patSegs[0] == "**" {
+			for len(patSegs) > 1 && patSegs[1] == "**" {
+				patSegs = patSegs[1:]
+			}
+			if len(patSegs) == 1 {
+				return true
+			}
+			for i := 0; i <= len(pathSegs); i++ {
+				if matchDoublestar(patSegs[1:], pathSegs[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(pathSegs) == 0 {
+			return false
+		}
+		ok, err := path.Match(patSegs[0], pathSegs[0])
+		if err != nil || !ok {
+			return false
+		}
+		patSegs = patSegs[1:]
+		pathSegs = pathSegs[1:]
+	}
+	return len(pathSegs) == 0
+}
+
+func (svc *Service) buildRepoMap(ctx context.Context, baseDir string, limit, maxBytes int) (map[string]any, error) {
+	if limit <= 0 {
+		limit = maxRepoMapFilesDefault
+	}
+	if limit > maxRepoMapFilesLimit {
+		limit = maxRepoMapFilesLimit
+	}
+	if maxBytes <= 0 {
+		maxBytes = maxRepoMapBytesDefault
+	}
+
+	files := make([]string, 0, 64)
+	symbols := make(map[string][]string)
+	truncated := false
+	usedBytes := 0
+
+	err := filepath.WalkDir(baseDir, func(p string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if entry.IsDir() {
+			if p != baseDir && defaultSkipDirs[entry.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.Name() == ".DS_Store" {
+			return nil
+		}
+		rel, err := filepath.Rel(baseDir, p)
+		if err != nil {
+			return nil
+		}
+		relSlash := filepath.ToSlash(rel)
+		if len(files) >= limit || usedBytes+len(relSlash)+4 > maxBytes {
+			truncated = true
+			return fs.SkipAll
+		}
+		files = append(files, relSlash)
+		usedBytes += len(relSlash) + 4
+
+		ext := strings.ToLower(filepath.Ext(relSlash))
+		if ext == ".go" || symbolLinePatterns[ext] != nil {
+			if info, statErr := entry.Info(); statErr == nil && info.Size() <= maxRepoMapFileSize {
+				symList := extractFileSymbols(p, ext)
+				if len(symList) > 0 {
+					kept := make([]string, 0, len(symList))
+					for _, sym := range symList {
+						if usedBytes+len(sym)+4 > maxBytes {
+							truncated = true
+							break
+						}
+						kept = append(kept, sym)
+						usedBytes += len(sym) + 4
+					}
+					if len(kept) > 0 {
+						symbols[relSlash] = kept
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(files)
+
+	gitStatus := ""
+	gitHead := ""
+	if statusOut, statusErr := svc.runGit(ctx, baseDir, "status", "--porcelain=v1", "-b"); statusErr == nil {
+		gitStatus = strings.TrimSpace(statusOut)
+		if len(gitStatus) > 4000 {
+			gitStatus = gitStatus[:4000] + "..."
+		}
+	}
+	if headOut, headErr := svc.runGit(ctx, baseDir, "rev-parse", "--short", "HEAD"); headErr == nil {
+		branchOut, _ := svc.runGit(ctx, baseDir, "rev-parse", "--abbrev-ref", "HEAD")
+		gitHead = strings.TrimSpace(headOut)
+		if br := strings.TrimSpace(branchOut); br != "" {
+			gitHead = gitHead + " (" + br + ")"
+		}
+	}
+
+	return map[string]any{
+		"files":      files,
+		"file_count": len(files),
+		"symbols":    symbols,
+		"git_status": gitStatus,
+		"git_head":   gitHead,
+		"truncated":  truncated,
+	}, nil
+}
+
+func extractFileSymbols(filePath, ext string) []string {
+	if ext == ".go" {
+		return extractGoSymbols(filePath)
+	}
+	re := symbolLinePatterns[ext]
+	if re == nil {
+		return nil
+	}
+	raw, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil
+	}
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
+	out := make([]string, 0, 16)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "//") || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if m := re.FindString(line); m != "" {
+			if len(m) > 100 {
+				m = m[:100]
+			}
+			out = append(out, m)
+			if len(out) >= 40 {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func extractGoSymbols(filePath string) []string {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, filePath, nil, 0)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(f.Decls))
+	for _, decl := range f.Decls {
+		switch d := decl.(type) {
+		case *ast.GenDecl:
+			if d.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range d.Specs {
+				ts, ok := spec.(*ast.TypeSpec)
+				if !ok {
+					continue
+				}
+				kind := "type"
+				switch ts.Type.(type) {
+				case *ast.StructType:
+					kind = "struct"
+				case *ast.InterfaceType:
+					kind = "interface"
+				}
+				out = append(out, fmt.Sprintf("type %s %s", ts.Name.Name, kind))
+			}
+		case *ast.FuncDecl:
+			if d.Recv != nil && len(d.Recv.List) > 0 {
+				recv := goExprName(d.Recv.List[0].Type)
+				out = append(out, fmt.Sprintf("func (%s) %s", recv, d.Name.Name))
+			} else {
+				out = append(out, fmt.Sprintf("func %s", d.Name.Name))
+			}
+		}
+		if len(out) >= 50 {
+			break
+		}
+	}
+	return out
+}
+
+func goExprName(expr ast.Expr) string {
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return e.Name
+	case *ast.StarExpr:
+		return "*" + goExprName(e.X)
+	case *ast.IndexExpr:
+		return goExprName(e.X)
+	case *ast.IndexListExpr:
+		return goExprName(e.X)
+	default:
+		return "_"
+	}
 }
 
 func (svc *Service) runRG(ctx context.Context, baseDir, pattern string, limit int) (map[string]any, error) {

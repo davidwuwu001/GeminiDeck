@@ -25,15 +25,19 @@ const (
 
 type TaskSpec struct {
 	parent      *RunRecord
-	Agent       string `json:"agent"`
-	Project     string `json:"project,omitempty"`
-	Instruction string `json:"instruction"`
-	SessionID   string `json:"session_id,omitempty"`
-	Model       string `json:"model,omitempty"`
-	Mode        string `json:"mode,omitempty"`
-	Worktree    bool   `json:"worktree,omitempty"`
-	Engine      string `json:"engine,omitempty"`
-	TimeoutSecs int    `json:"timeout_secs,omitempty"`
+	ID          string   `json:"id,omitempty"`
+	Agent       string   `json:"agent"`
+	Project     string   `json:"project,omitempty"`
+	Instruction string   `json:"instruction"`
+	SessionID   string   `json:"session_id,omitempty"`
+	Model       string   `json:"model,omitempty"`
+	Mode        string   `json:"mode,omitempty"`
+	Worktree    bool     `json:"worktree,omitempty"`
+	Engine      string   `json:"engine,omitempty"`
+	TimeoutSecs int      `json:"timeout_secs,omitempty"`
+	DependsOn   []string `json:"depends_on,omitempty"`
+	VerifyCmd   string   `json:"verify_cmd,omitempty"`
+	MaxRetries  int      `json:"max_retries,omitempty"`
 }
 
 type RunRequest struct {
@@ -52,6 +56,9 @@ type ManageRequest struct {
 	Mode     string   `json:"mode,omitempty"`
 	Path     string   `json:"path,omitempty"`
 	Tail     int      `json:"tail,omitempty"`
+	DryRun   bool     `json:"dry_run,omitempty"`
+	Squash   bool     `json:"squash,omitempty"`
+	Cleanup  bool     `json:"cleanup,omitempty"`
 }
 
 type RunEvent struct {
@@ -65,12 +72,17 @@ type RunRecord struct {
 	process        *acpProcess
 	resumed        bool
 	seq            int
-	ID             string     `json:"run_id"`
-	Agent          string     `json:"agent"`
-	EngineUsed     string     `json:"engine"`
-	Project        string     `json:"project"`
-	Cwd            string     `json:"cwd"`
-	WorktreeBranch string     `json:"worktree_branch,omitempty"`
+	ID             string        `json:"run_id"`
+	TaskKey        string        `json:"task_id,omitempty"`
+	Agent          string        `json:"agent"`
+	EngineUsed     string        `json:"engine"`
+	Project        string        `json:"project"`
+	RepoDir        string        `json:"-"`
+	Cwd            string        `json:"cwd"`
+	WorktreeBranch string        `json:"worktree_branch,omitempty"`
+	DependsOn      []string      `json:"depends_on,omitempty"`
+	VerifyResult   *VerifyResult `json:"verify,omitempty"`
+	Timings        RunTimings    `json:"timings,omitempty"`
 	SessionID      string     `json:"session_id,omitempty"`
 	Model          string     `json:"model,omitempty"`
 	Mode           string     `json:"mode,omitempty"`
@@ -106,8 +118,9 @@ type HUDUpdate struct {
 
 type Manager struct {
 	cfg     *config.Config
-	pool    *ACPPool
-	runsDir string
+	pool      *ACPPool
+	approvals *ApprovalHub
+	runsDir   string
 	sem     chan struct{}
 
 	mu          sync.RWMutex
@@ -124,12 +137,14 @@ func NewManager(cfg *config.Config) *Manager {
 	mgr := &Manager{
 		cfg:         cfg,
 		pool:        NewACPPool(cfg),
+		approvals:   newApprovalHub(),
 		runsDir:     runsDir,
 		sem:         make(chan struct{}, max(1, cfg.MaxConcurrency)),
 		runs:        make(map[string]*RunRecord),
 		requestRuns: make(map[string]*requestRecord),
 		subscribers: make(map[chan HUDUpdate]struct{}),
 	}
+	mgr.pool.SetPermissionHandler(mgr.handleACPPermission)
 	mgr.recoverPersistedRuns()
 	return mgr
 }
@@ -140,6 +155,15 @@ func (mgr *Manager) Close() {
 
 func (mgr *Manager) PoolStatus() map[string]bool {
 	return mgr.pool.Status()
+}
+
+// WarmupDefaults 异步预热所有配置为 ACP 引擎的 provider，消除首单冷启动。
+func (mgr *Manager) WarmupDefaults() {
+	for _, prov := range mgr.cfg.Agents {
+		if strings.EqualFold(strings.TrimSpace(prov.Engine), "acp") && strings.TrimSpace(prov.ACPCommand) != "" {
+			mgr.pool.Warmup(prov)
+		}
+	}
 }
 
 func (mgr *Manager) SubscribeHUD() (chan HUDUpdate, func()) {
@@ -203,19 +227,34 @@ func (mgr *Manager) RunTasks(ctx context.Context, req RunRequest) (map[string]an
 		}
 	}()
 
-	// 整批先校验，任何一项失败都不启动任务。
+	if err := validateDAG(req.Tasks); err != nil {
+		return nil, err
+	}
+	// 整批先校验，任何一项失败都不启动任务；已建 worktree 自动回滚。
 	prepared := make([]*preparedTask, 0, len(req.Tasks))
+	createdWTs := make([]struct{ repoDir, wtPath, branch string }, 0)
+	rollbackWTs := func() {
+		for _, wt := range createdWTs {
+			_ = removeWorktree(context.Background(), mgr.cfg, wt.repoDir, wt.wtPath, wt.branch)
+		}
+	}
 	for idx, spec := range req.Tasks {
 		item, err := mgr.validateTask(spec)
 		if err != nil {
+			rollbackWTs()
 			return nil, fmt.Errorf("task[%d] (%s): %w", idx, spec.Agent, err)
 		}
+		item.repoDir = item.cwd
 		if spec.Worktree {
 			runID := "run_" + randomRunID()
+			wtStart := time.Now()
 			wtPath, branch, wtErr := createWorktree(context.Background(), mgr.cfg, item.cwd, runID)
 			if wtErr != nil {
+				rollbackWTs()
 				return nil, fmt.Errorf("task[%d] (%s): %w", idx, spec.Agent, wtErr)
 			}
+			item.worktreeMS = time.Since(wtStart).Milliseconds()
+			createdWTs = append(createdWTs, struct{ repoDir, wtPath, branch string }{item.repoDir, wtPath, branch})
 			item.cwd = wtPath
 			item.worktreeBranch = branch
 			item.runID = runID
@@ -223,14 +262,63 @@ func (mgr *Manager) RunTasks(ctx context.Context, req RunRequest) (map[string]an
 		prepared = append(prepared, item)
 	}
 
-	started := make([]*RunRecord, 0, len(req.Tasks))
+	started := make([]*RunRecord, len(req.Tasks))
+	byTaskKey := make(map[string]*RunRecord, len(req.Tasks))
+	// 先注册所有 RunRecord，确保 DAG 依赖引用可解析，再统一拉起 goroutine。
+	launchFns := make([]func(), len(req.Tasks))
 	for idx, spec := range req.Tasks {
-		rec, err := mgr.startPrepared(spec, prepared[idx], requestID)
+		rec, launch, err := mgr.prepareRecord(spec, prepared[idx], requestID)
 		if err != nil {
+			rollbackWTs()
 			return nil, fmt.Errorf("task[%d] (%s): %w", idx, spec.Agent, err)
 		}
-		started = append(started, rec)
-		mgr.persistRun(rec)
+		started[idx] = rec
+		launchFns[idx] = launch
+		if key := strings.TrimSpace(spec.ID); key != "" {
+			byTaskKey[key] = rec
+		}
+	}
+	for idx, spec := range req.Tasks {
+		var deps []*RunRecord
+		for _, depID := range spec.DependsOn {
+			if depRec, ok := byTaskKey[strings.TrimSpace(depID)]; ok {
+				deps = append(deps, depRec)
+			}
+		}
+		mgr.persistRun(started[idx])
+		launch := launchFns[idx]
+		rec := started[idx]
+		go func(r *RunRecord, waitDeps []*RunRecord, runFn func()) {
+			if len(waitDeps) > 0 {
+				for _, dep := range waitDeps {
+					<-dep.doneCh
+					dep.mu.Lock()
+					depStatus := dep.Status
+					depKey := dep.TaskKey
+					if depKey == "" {
+						depKey = dep.ID
+					}
+					dep.mu.Unlock()
+					if depStatus != "completed" {
+						r.mu.Lock()
+						r.Status = "skipped"
+						r.Error = fmt.Sprintf("skipped: dependency %s %s", depKey, depStatus)
+						r.FinishedAt = time.Now()
+						if r.logFile != nil {
+							_ = r.logFile.Close()
+							r.logFile = nil
+						}
+						r.mu.Unlock()
+						r.cancelFn()
+						mgr.persistRun(r)
+						close(r.doneCh)
+						mgr.broadcast(HUDUpdate{Type: "run_finished", RunID: r.ID, Agent: r.Agent, Status: "skipped", TS: time.Now().UnixMilli()})
+						return
+					}
+				}
+			}
+			runFn()
+		}(rec, deps, launch)
 	}
 	committed = true
 	if requestID != "" {
@@ -394,6 +482,78 @@ func (mgr *Manager) Manage(ctx context.Context, req ManageRequest) (map[string]a
 			"run_id": rec.ID,
 			"events": copied,
 		}, nil
+	case "merge":
+		rec, ok := mgr.getRun(req.RunID)
+		if !ok {
+			return nil, fmt.Errorf("unknown run_id %q", req.RunID)
+		}
+		rec.mu.Lock()
+		status := rec.Status
+		branch := rec.WorktreeBranch
+		wtPath := rec.Cwd
+		repoDir := rec.RepoDir
+		projID := rec.Project
+		rec.mu.Unlock()
+		if status == "running" || status == "starting" {
+			return nil, errors.New("cannot merge while run is active")
+		}
+		if branch == "" {
+			return nil, errors.New("run was not executed in an isolated worktree")
+		}
+		if repoDir == "" {
+			if proj, err := mgr.cfg.FindProject(projID); err == nil {
+				repoDir = proj.Path
+			}
+		}
+		res, err := mergeWorktree(ctx, mgr.cfg, repoDir, wtPath, branch, MergeWorktreeOptions{
+			DryRun:  req.DryRun,
+			Squash:  req.Squash,
+			Cleanup: req.Cleanup,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"run_id":    rec.ID,
+			"branch":    branch,
+			"merged":    res.Merged,
+			"dry_run":   res.DryRun,
+			"conflicts": res.Conflicts,
+			"summary":   res.Summary,
+			"cleaned":   res.Cleaned,
+			"commit":    res.Commit,
+		}, nil
+	case "cleanup":
+		rec, ok := mgr.getRun(req.RunID)
+		if !ok {
+			return nil, fmt.Errorf("unknown run_id %q", req.RunID)
+		}
+		rec.mu.Lock()
+		status := rec.Status
+		branch := rec.WorktreeBranch
+		wtPath := rec.Cwd
+		repoDir := rec.RepoDir
+		projID := rec.Project
+		rec.mu.Unlock()
+		if status == "running" || status == "starting" {
+			return nil, errors.New("cannot cleanup while run is active")
+		}
+		if branch == "" {
+			return nil, errors.New("run has no isolated worktree")
+		}
+		if repoDir == "" {
+			if proj, err := mgr.cfg.FindProject(projID); err == nil {
+				repoDir = proj.Path
+			}
+		}
+		if err := cleanupWorktree(ctx, mgr.cfg, repoDir, wtPath, branch); err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"run_id":  rec.ID,
+			"branch":  branch,
+			"cleaned": true,
+		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported agent_manage action %q", req.Action)
 	}
@@ -440,11 +600,13 @@ func (mgr *Manager) ListSnapshots(limit int) []map[string]any {
 type preparedTask struct {
 	provider       config.AgentProvider
 	proj           config.Project
+	repoDir        string
 	cwd            string
 	model          string
 	mode           string
 	runID          string
 	worktreeBranch string
+	worktreeMS     int64
 }
 
 // validateTask 只做校验与解析，不产生副作用；RunTasks 对整批调用后再启动。
@@ -501,8 +663,17 @@ func (mgr *Manager) startSingle(spec TaskSpec) (*RunRecord, error) {
 	return rec, nil
 }
 
-// startPrepared 在整批校验通过后创建任务；基线在任务 goroutine 内捕获，不阻塞派发。
 func (mgr *Manager) startPrepared(spec TaskSpec, item *preparedTask, requestID string) (*RunRecord, error) {
+	rec, launch, err := mgr.prepareRecord(spec, item, requestID)
+	if err != nil {
+		return nil, err
+	}
+	go launch()
+	return rec, nil
+}
+
+// prepareRecord 在整批校验通过后注册任务记录并返回启动函数；基线在任务 goroutine 内捕获，不阻塞派发。
+func (mgr *Manager) prepareRecord(spec TaskSpec, item *preparedTask, requestID string) (*RunRecord, func(), error) {
 	provider, proj, cwd := item.provider, item.proj, item.cwd
 	model, mode := item.model, item.mode
 	runID := item.runID
@@ -512,7 +683,7 @@ func (mgr *Manager) startPrepared(spec TaskSpec, item *preparedTask, requestID s
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if p.resumed || p.Status != "completed" || p.SessionID == "" || p.SessionID != spec.SessionID || p.Agent != provider.ID || p.Project != proj.ID || p.process == nil || !p.process.Alive() {
-			return nil, errors.New("session unavailable or already resumed")
+			return nil, nil, errors.New("session unavailable or already resumed")
 		}
 		previous = p.process
 		cwd = p.Cwd
@@ -533,10 +704,13 @@ func (mgr *Manager) startPrepared(spec TaskSpec, item *preparedTask, requestID s
 	rec := &RunRecord{
 		process:        previous,
 		ID:             runID,
+		TaskKey:        strings.TrimSpace(spec.ID),
 		Agent:          provider.ID,
 		Project:        proj.ID,
+		RepoDir:        item.repoDir,
 		Cwd:            cwd,
 		WorktreeBranch: worktreeBranch,
+		DependsOn:      append([]string(nil), spec.DependsOn...),
 		SessionID:      spec.SessionID,
 		Model:          model,
 		Mode:           mode,
@@ -544,6 +718,7 @@ func (mgr *Manager) startPrepared(spec TaskSpec, item *preparedTask, requestID s
 		RequestID:      requestID,
 		Status:         "starting",
 		StartedAt:      time.Now(),
+		Timings:        RunTimings{WorktreeMS: item.worktreeMS},
 		logFile:        logFile,
 		doneCh:         make(chan struct{}),
 		cancelFn:       cancelFn,
@@ -562,8 +737,10 @@ func (mgr *Manager) startPrepared(spec TaskSpec, item *preparedTask, requestID s
 		TS:     time.Now().UnixMilli(),
 	})
 
-	go mgr.executeRun(runCtx, rec, provider, spec)
-	return rec, nil
+	launch := func() {
+		mgr.executeRun(runCtx, rec, provider, spec)
+	}
+	return rec, launch, nil
 }
 
 func (mgr *Manager) executeRun(ctx context.Context, rec *RunRecord, provider config.AgentProvider, spec TaskSpec) {
@@ -588,6 +765,7 @@ func (mgr *Manager) executeRun(ctx context.Context, rec *RunRecord, provider con
 		})
 	}()
 
+	queueStart := time.Now()
 	select {
 	case mgr.sem <- struct{}{}:
 		defer func() { <-mgr.sem }()
@@ -601,6 +779,7 @@ func (mgr *Manager) executeRun(ctx context.Context, rec *RunRecord, provider con
 
 	rec.mu.Lock()
 	rec.Status = "running"
+	rec.Timings.QueueMS = time.Since(queueStart).Milliseconds()
 	rec.mu.Unlock()
 
 	// 基线在任务 goroutine 内捕获，不阻塞派发；失败不阻止任务，但完成态会标记不确定。
@@ -644,6 +823,49 @@ func (mgr *Manager) executeRun(ctx context.Context, rec *RunRecord, provider con
 		runErr = mgr.executeViaCLI(ctx, rec, provider, sink)
 	}
 
+	if runErr == nil && strings.TrimSpace(spec.VerifyCmd) != "" {
+		maxRetries := spec.MaxRetries
+		if maxRetries < 0 {
+			maxRetries = 0
+		}
+		if maxRetries > maxVerifyRetries {
+			maxRetries = maxVerifyRetries
+		}
+		verifyCmd := strings.TrimSpace(spec.VerifyCmd)
+		var totalVerifyMS int64
+		var lastVerify *VerifyResult
+		for attempt := 1; attempt <= maxRetries+1; attempt++ {
+			mgr.appendEvent(rec, "system", fmt.Sprintf("verify[%d]: %s", attempt, verifyCmd))
+			vres := runVerifyCommand(ctx, mgr.cfg, rec.Cwd, verifyCmd)
+			vres.Attempts = attempt
+			totalVerifyMS += vres.DurationMS
+			lastVerify = vres
+			if vres.Passed {
+				mgr.appendEvent(rec, "system", fmt.Sprintf("verify[%d] passed in %dms", attempt, vres.DurationMS))
+				break
+			}
+			mgr.appendEvent(rec, "system", fmt.Sprintf("verify[%d] failed (exit=%d)", attempt, vres.ExitCode))
+			if attempt <= maxRetries && ctx.Err() == nil && rec.EngineUsed == "acp" {
+				retryPrompt := buildRetryPrompt(verifyCmd, vres, attempt)
+				rec.mu.Lock()
+				rec.Instruction = retryPrompt
+				rec.mu.Unlock()
+				if fixErr := mgr.executeViaACP(ctx, rec, provider, sink); fixErr != nil {
+					runErr = fmt.Errorf("auto-retry %d failed: %w", attempt, fixErr)
+					break
+				}
+			}
+		}
+		rec.mu.Lock()
+		rec.VerifyResult = lastVerify
+		rec.Timings.VerifyMS = totalVerifyMS
+		rec.mu.Unlock()
+		if runErr == nil && lastVerify != nil && !lastVerify.Passed {
+			runErr = fmt.Errorf("verify_cmd failed (exit %d) after %d attempt(s)", lastVerify.ExitCode, lastVerify.Attempts)
+		}
+	}
+
+	diffStart := time.Now()
 	var stats []FileStat
 	var diffText string
 	if base != nil {
@@ -657,6 +879,7 @@ func (mgr *Manager) executeRun(ctx context.Context, rec *RunRecord, provider con
 		diffText = "uncertain: baseline unavailable\n" + diffText
 	}
 	rec.mu.Lock()
+	rec.Timings.DiffMS = time.Since(diffStart).Milliseconds()
 	rec.ChangedFiles = stats
 	rec.diffCache = diffText
 	if strings.HasPrefix(diffText, "uncertain:") {
@@ -686,11 +909,13 @@ func (mgr *Manager) executeRun(ctx context.Context, rec *RunRecord, provider con
 }
 
 func (mgr *Manager) executeViaACP(ctx context.Context, rec *RunRecord, provider config.AgentProvider, sink EventSink) error {
+	acqStart := time.Now()
 	proc, release, err := mgr.pool.Acquire(provider)
 	if err != nil {
 		return err
 	}
 	defer release()
+	acqMS := time.Since(acqStart).Milliseconds()
 	rec.mu.Lock()
 	if rec.process != nil && rec.process != proc {
 		rec.mu.Unlock()
@@ -727,13 +952,18 @@ func (mgr *Manager) executeViaACP(ctx context.Context, rec *RunRecord, provider 
 		}
 	}
 
+	promptStart := time.Now()
 	turn, cancel := context.WithCancel(ctx)
 	defer cancel()
 	first := make(chan struct{})
 	var once sync.Once
+	var ttftMS int64
 	proc.SetSink(sessionID, func(kind, text string) {
 		if kind != "system" {
-			once.Do(func() { close(first) })
+			once.Do(func() {
+				ttftMS = time.Since(promptStart).Milliseconds()
+				close(first)
+			})
 		}
 		sink(kind, text)
 	})
@@ -749,6 +979,14 @@ func (mgr *Manager) executeViaACP(ctx context.Context, rec *RunRecord, provider 
 		}
 	}()
 	stop, err := proc.Prompt(turn, sessionID, instruction)
+	execMS := time.Since(promptStart).Milliseconds()
+	rec.mu.Lock()
+	rec.Timings.ACPAcquireMS += acqMS
+	if rec.Timings.TTFTMS == 0 && ttftMS > 0 {
+		rec.Timings.TTFTMS = ttftMS
+	}
+	rec.Timings.ExecMS += execMS
+	rec.mu.Unlock()
 	if turn.Err() != nil {
 		proc.Cancel(sessionID)
 		if ctx.Err() == nil {
@@ -903,6 +1141,15 @@ func (mgr *Manager) summarizeRun(rec *RunRecord) map[string]any {
 	}
 	if rec.RequestID != "" {
 		summary["request_id"] = rec.RequestID
+	}
+	if rec.TaskKey != "" {
+		summary["task_id"] = rec.TaskKey
+	}
+	if rec.VerifyResult != nil {
+		summary["verify"] = rec.VerifyResult
+	}
+	if rec.Timings.hasAny() {
+		summary["timings"] = rec.Timings
 	}
 	if rec.Error != "" {
 		summary["error"] = clipText(rec.Error, 600)

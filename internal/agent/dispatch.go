@@ -57,6 +57,7 @@ func requestFileName(id string) string {
 // 以同步或异步方式重复提交时仍可复用。
 func requestPayload(req RunRequest) string {
 	type plainTask struct {
+		ID          string
 		Agent       string
 		Project     string
 		Instruction string
@@ -66,10 +67,14 @@ func requestPayload(req RunRequest) string {
 		Worktree    bool
 		Engine      string
 		TimeoutSecs int
+		DependsOn   []string
+		VerifyCmd   string
+		MaxRetries  int
 	}
 	tasks := make([]plainTask, 0, len(req.Tasks))
 	for _, spec := range req.Tasks {
 		tasks = append(tasks, plainTask{
+			ID:          spec.ID,
 			Agent:       spec.Agent,
 			Project:     spec.Project,
 			Instruction: spec.Instruction,
@@ -79,6 +84,9 @@ func requestPayload(req RunRequest) string {
 			Worktree:    spec.Worktree,
 			Engine:      spec.Engine,
 			TimeoutSecs: spec.TimeoutSecs,
+			DependsOn:   spec.DependsOn,
+			VerifyCmd:   spec.VerifyCmd,
+			MaxRetries:  spec.MaxRetries,
 		})
 	}
 	raw, _ := json.Marshal(tasks)

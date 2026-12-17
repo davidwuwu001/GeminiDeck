@@ -105,6 +105,9 @@ func (r *Runner) startAndWait(ctx context.Context, req Request) (map[string]any,
 	if strings.TrimSpace(req.Command) == "" {
 		return nil, errors.New("command is required")
 	}
+	if err := checkCommandSafety(req.Command); err != nil {
+		return nil, err
+	}
 	timeoutSecs := req.TimeoutSecs
 	if timeoutSecs <= 0 {
 		timeoutSecs = defaultTimeoutSecs

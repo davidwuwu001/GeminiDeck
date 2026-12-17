@@ -202,3 +202,36 @@ func TestStoredJobsPruned(t *testing.T) {
 		t.Fatalf("expected at most %d stored jobs, got %d", maxStoredJobs, n)
 	}
 }
+
+func TestShellSafetyGuard(t *testing.T) {
+	blocked := []string{
+		"rm -rf /",
+		"rm -rf /*",
+		"rm -rf ~",
+		"rm -fr $HOME",
+		"cat ~/.local/state/agentmesh/auth-secret.json",
+		"cat ~/.ssh/id_ed25519",
+		"git push --force origin main",
+		"git push -f origin master",
+		"dd if=/dev/zero of=/dev/disk0",
+		":(){ :|:& };:",
+	}
+	for _, cmd := range blocked {
+		if err := checkCommandSafety(cmd); err == nil {
+			t.Fatalf("expected safety guard to block %q", cmd)
+		}
+	}
+
+	allowed := []string{
+		"go test -race ./...",
+		"rm -rf ./tmp/build-cache",
+		"git status --short",
+		"git push --force-with-lease origin feat/v3-p0-p1",
+		"echo hello",
+	}
+	for _, cmd := range allowed {
+		if err := checkCommandSafety(cmd); err != nil {
+			t.Fatalf("expected safety guard to allow %q, got %v", cmd, err)
+		}
+	}
+}

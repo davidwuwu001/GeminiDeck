@@ -19,6 +19,9 @@ import (
 
 type EventSink func(kind string, text string)
 
+// PermissionHandler 处理 ACP 发出的 session/request_permission，返回 JSON-RPC result 对象。
+type PermissionHandler func(providerID string, params json.RawMessage) map[string]any
+
 type acpRPCMessage struct {
 	JSONRPC string          `json:"jsonrpc,omitempty"`
 	ID      json.RawMessage `json:"id,omitempty"`
@@ -33,13 +36,68 @@ type acpRPCError struct {
 	Message string `json:"message"`
 }
 
+const stderrRingSize = 16 * 1024
+
+type stderrRing struct {
+	mu   sync.Mutex
+	buf  [stderrRingSize]byte
+	pos  int
+	full bool
+}
+
+func (r *stderrRing) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := len(p)
+	if n == 0 {
+		return 0, nil
+	}
+	if n >= stderrRingSize {
+		copy(r.buf[:], p[n-stderrRingSize:])
+		r.pos = 0
+		r.full = true
+		return n, nil
+	}
+	first := stderrRingSize - r.pos
+	if n <= first {
+		copy(r.buf[r.pos:], p)
+		r.pos += n
+		if r.pos == stderrRingSize {
+			r.pos = 0
+			r.full = true
+		}
+	} else {
+		copy(r.buf[r.pos:], p[:first])
+		copy(r.buf[:], p[first:])
+		r.pos = n - first
+		r.full = true
+	}
+	return n, nil
+}
+
+func (r *stderrRing) Bytes() []byte {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.full {
+		out := make([]byte, r.pos)
+		copy(out, r.buf[:r.pos])
+		return out
+	}
+	out := make([]byte, stderrRingSize)
+	copy(out, r.buf[r.pos:])
+	copy(out[stderrRingSize-r.pos:], r.buf[:r.pos])
+	return out
+}
+
 type acpProcess struct {
 	provider config.AgentProvider
 	cfg      *config.Config
 
 	cmd     *exec.Cmd
 	stdin   io.WriteCloser
-	writeMu sync.Mutex
+	writeMu     sync.Mutex
+	stderr      *stderrRing
+	permHandler PermissionHandler
 
 	nextID   atomic.Int64
 	pendMu   sync.Mutex
@@ -52,7 +110,32 @@ type acpProcess struct {
 	idle     *time.Timer
 }
 
-func startACPProcess(cfg *config.Config, provider config.AgentProvider) (*acpProcess, error) {
+func (proc *acpProcess) LastStderr(maxChars int) string {
+	if proc == nil || proc.stderr == nil {
+		return ""
+	}
+	s := strings.TrimSpace(string(proc.stderr.Bytes()))
+	if s == "" {
+		return ""
+	}
+	s = strings.Join(strings.Fields(s), " ")
+	if maxChars > 0 && len(s) > maxChars {
+		s = "..." + s[len(s)-maxChars:]
+	}
+	return s
+}
+
+func (proc *acpProcess) withStderr(err error) error {
+	if err == nil {
+		return nil
+	}
+	if tail := proc.LastStderr(600); tail != "" {
+		return fmt.Errorf("%w (stderr: %s)", err, tail)
+	}
+	return err
+}
+
+func startACPProcess(cfg *config.Config, provider config.AgentProvider, permHandler ...PermissionHandler) (*acpProcess, error) {
 	cmd := exec.Command(provider.ACPCommand, provider.ACPArgs...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Env = cfg.SubprocessEnv()
@@ -75,17 +158,28 @@ func startACPProcess(cfg *config.Config, provider config.AgentProvider) (*acpPro
 		return nil, fmt.Errorf("spawn acp %s: %w", provider.ID, err)
 	}
 
+	var ph PermissionHandler
+	if len(permHandler) > 0 {
+		ph = permHandler[0]
+	}
+	stderrBuf := &stderrRing{}
 	proc := &acpProcess{
-		provider: provider,
-		cfg:      cfg,
-		cmd:      cmd,
-		stdin:    stdin,
+		provider:    provider,
+		cfg:         cfg,
+		cmd:         cmd,
+		stdin:       stdin,
+		stderr:      stderrBuf,
+		permHandler: ph,
 		pending:  make(map[string]chan acpRPCMessage),
 		sinks:    make(map[string]EventSink),
 		closedCh: make(chan struct{}),
 	}
 
-	go io.Copy(io.Discard, stderr)
+	stderrDone := make(chan struct{})
+	go func() {
+		defer close(stderrDone)
+		_, _ = io.Copy(stderrBuf, stderr)
+	}()
 	go proc.readLoop(stdout)
 
 	initCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -96,7 +190,11 @@ func startACPProcess(cfg *config.Config, provider config.AgentProvider) (*acpPro
 	})
 	if err != nil {
 		proc.Close()
-		return nil, fmt.Errorf("acp initialize %s: %w", provider.ID, err)
+		select {
+		case <-stderrDone:
+		case <-time.After(150 * time.Millisecond):
+		}
+		return nil, fmt.Errorf("acp initialize %s: %w", provider.ID, proc.withStderr(err))
 	}
 	return proc, nil
 }
@@ -157,16 +255,29 @@ func (proc *acpProcess) handleMessage(msg acpRPCMessage) {
 
 func (proc *acpProcess) handleServerRequest(msg acpRPCMessage) {
 	if msg.Method == "session/request_permission" {
-		resp := map[string]any{
-			"jsonrpc": "2.0",
-			"id":      json.RawMessage(msg.ID),
-			"result": map[string]any{
-				"outcome": map[string]any{
-					"outcome": "cancelled",
-				},
-			},
+		if proc.permHandler == nil {
+			resp := map[string]any{
+				"jsonrpc": "2.0",
+				"id":      json.RawMessage(msg.ID),
+				"result":  cancelledPermissionOutcome(),
+			}
+			_ = proc.writeJSON(resp)
+			return
 		}
-		_ = proc.writeJSON(resp)
+		// 异步等待本机人工审批，避免阻塞 readLoop 影响其他并发会话。
+		reqID := append(json.RawMessage(nil), msg.ID...)
+		reqParams := append(json.RawMessage(nil), msg.Params...)
+		go func() {
+			result := proc.permHandler(proc.provider.ID, reqParams)
+			if result == nil {
+				result = cancelledPermissionOutcome()
+			}
+			_ = proc.writeJSON(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      reqID,
+				"result":  result,
+			})
+		}()
 		return
 	}
 	_ = proc.writeJSON(map[string]any{
@@ -265,7 +376,7 @@ func (proc *acpProcess) call(ctx context.Context, method string, params any) (js
 	select {
 	case resp, ok := <-ch:
 		if !ok {
-			return nil, errors.New("acp process exited while waiting for response")
+			return nil, proc.withStderr(errors.New("acp process exited while waiting for response"))
 		}
 		if resp.Error != nil {
 			return nil, fmt.Errorf("acp rpc %s error %d: %s", method, resp.Error.Code, resp.Error.Message)
@@ -277,7 +388,7 @@ func (proc *acpProcess) call(ctx context.Context, method string, params any) (js
 		proc.pendMu.Unlock()
 		return nil, ctx.Err()
 	case <-proc.closedCh:
-		return nil, errors.New("acp process exited")
+		return nil, proc.withStderr(errors.New("acp process exited"))
 	}
 }
 
@@ -366,20 +477,102 @@ func (proc *acpProcess) Cancel(sessionID string) {
 }
 
 type ACPPool struct {
-	idleAfter time.Duration
-	stopped   bool
-	cfg       *config.Config
-	mu        sync.Mutex
-	procs     map[string]*acpProcess
-	starts    sync.Map
+	idleAfter     time.Duration
+	stopped       bool
+	warmupEnabled atomic.Bool
+	cfg           *config.Config
+	mu            sync.Mutex
+	procs         map[string]*acpProcess
+	starts        sync.Map
+	permHandler   PermissionHandler
+}
+
+func (pool *ACPPool) SetPermissionHandler(h PermissionHandler) {
+	pool.mu.Lock()
+	pool.permHandler = h
+	pool.mu.Unlock()
 }
 
 func NewACPPool(cfg *config.Config) *ACPPool {
-	return &ACPPool{
+	p := &ACPPool{
 		idleAfter: 15 * time.Minute,
 		cfg:       cfg,
 		procs:     make(map[string]*acpProcess),
 	}
+	p.warmupEnabled.Store(true)
+	return p
+}
+
+func (pool *ACPPool) SetWarmupEnabled(enabled bool) {
+	pool.warmupEnabled.Store(enabled)
+}
+
+func (pool *ACPPool) scheduleIdleLocked(providerID string, proc *acpProcess) {
+	if proc.idle != nil {
+		proc.idle.Stop()
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(pool.idleAfter, func() {
+		pool.mu.Lock()
+		defer pool.mu.Unlock()
+		if proc.users == 0 && proc.idle == timer && pool.procs[providerID] == proc {
+			delete(pool.procs, providerID)
+			proc.Close()
+		}
+	})
+	proc.idle = timer
+}
+
+// Warmup asynchronously pre-starts an ACP provider process without blocking callers.
+func (pool *ACPPool) Warmup(provider config.AgentProvider) {
+	if !pool.warmupEnabled.Load() || strings.TrimSpace(provider.ACPCommand) == "" {
+		return
+	}
+	pool.mu.Lock()
+	if pool.stopped {
+		pool.mu.Unlock()
+		return
+	}
+	if existing := pool.procs[provider.ID]; existing != nil && existing.Alive() {
+		pool.mu.Unlock()
+		return
+	}
+	pool.mu.Unlock()
+
+	go func() {
+		gate, _ := pool.starts.LoadOrStore(provider.ID, new(sync.Mutex))
+		gate.(*sync.Mutex).Lock()
+		defer gate.(*sync.Mutex).Unlock()
+
+		pool.mu.Lock()
+		if pool.stopped || !pool.warmupEnabled.Load() {
+			pool.mu.Unlock()
+			return
+		}
+		if existing := pool.procs[provider.ID]; existing != nil && existing.Alive() {
+			pool.mu.Unlock()
+			return
+		}
+		pool.mu.Unlock()
+
+		started, err := startACPProcess(pool.cfg, provider, pool.permHandler)
+		if err != nil {
+			return
+		}
+
+		pool.mu.Lock()
+		defer pool.mu.Unlock()
+		if pool.stopped {
+			started.Close()
+			return
+		}
+		if existing := pool.procs[provider.ID]; existing != nil && existing.Alive() {
+			started.Close()
+			return
+		}
+		pool.procs[provider.ID] = started
+		pool.scheduleIdleLocked(provider.ID, started)
+	}()
 }
 
 func (pool *ACPPool) Acquire(provider config.AgentProvider) (*acpProcess, func(), error) {
@@ -394,7 +587,7 @@ func (pool *ACPPool) Acquire(provider config.AgentProvider) (*acpProcess, func()
 	proc := pool.procs[provider.ID]
 	if proc == nil || !proc.Alive() {
 		pool.mu.Unlock()
-		started, err := startACPProcess(pool.cfg, provider)
+		started, err := startACPProcess(pool.cfg, provider, pool.permHandler)
 		pool.mu.Lock()
 		if err != nil {
 			return nil, nil, err

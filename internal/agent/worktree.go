@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -87,4 +88,224 @@ func collectGitChangesFromBaseline(ctx context.Context, cfg *config.Config, dir 
 		return collectGitChanges(ctx, cfg, dir)
 	}
 	return stats, diffText
+}
+
+
+// MergeWorktreeOptions 控制将 worktree 分支合入主仓库的行为。
+type MergeWorktreeOptions struct {
+	DryRun  bool
+	Squash  bool
+	Cleanup bool
+}
+
+// MergeWorktreeResult 描述一次 worktree 合入（或 dry-run 预检）的结果。
+type MergeWorktreeResult struct {
+	Merged    bool     `json:"merged"`
+	DryRun    bool     `json:"dry_run"`
+	Conflicts []string `json:"conflicts,omitempty"`
+	Summary   string   `json:"summary"`
+	Cleaned   bool     `json:"cleaned,omitempty"`
+	Commit    string   `json:"commit,omitempty"`
+}
+
+func runWorktreeGit(ctx context.Context, cfg *config.Config, dir string, extraEnv []string, args ...string) ([]byte, error) {
+	runCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(cfg.SubprocessEnv(), extraEnv...)
+	return cmd.CombinedOutput()
+}
+
+func worktreeBranchExists(ctx context.Context, cfg *config.Config, repoDir, branch string) (bool, error) {
+	runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "git", "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+	cmd.Dir = repoDir
+	cmd.Env = cfg.SubprocessEnv()
+	if err := cmd.Run(); err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
+			return false, nil
+		}
+		return false, fmt.Errorf("check branch %q: %w", branch, err)
+	}
+	return true, nil
+}
+
+func removeWorktree(ctx context.Context, cfg *config.Config, repoDir, wtPath, branch string) error {
+	if strings.TrimSpace(wtPath) != "" {
+		_, statErr := os.Stat(wtPath)
+		out, err := runWorktreeGit(ctx, cfg, repoDir, nil, "worktree", "remove", "--force", wtPath)
+		if err != nil && !os.IsNotExist(statErr) {
+			return fmt.Errorf("git worktree remove %q: %w (%s)", wtPath, err, strings.TrimSpace(string(out)))
+		}
+		parent := filepath.Dir(filepath.Clean(wtPath))
+		if entries, readErr := os.ReadDir(parent); readErr == nil && len(entries) == 0 {
+			_ = os.Remove(parent)
+		}
+	}
+	if strings.TrimSpace(branch) == "" {
+		return nil
+	}
+	exists, err := worktreeBranchExists(ctx, cfg, repoDir, branch)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
+	if out, err := runWorktreeGit(ctx, cfg, repoDir, nil, "branch", "-D", branch); err != nil {
+		return fmt.Errorf("git branch -D %q: %w (%s)", branch, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func cleanupWorktree(ctx context.Context, cfg *config.Config, repoDir, wtPath, branch string) error {
+	if err := removeWorktree(ctx, cfg, repoDir, wtPath, branch); err != nil {
+		return err
+	}
+	if out, err := runWorktreeGit(ctx, cfg, repoDir, nil, "worktree", "prune"); err != nil {
+		return fmt.Errorf("git worktree prune: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func mergeWorktree(ctx context.Context, cfg *config.Config, repoDir, wtPath, branch string, opts MergeWorktreeOptions) (*MergeWorktreeResult, error) {
+	if strings.TrimSpace(branch) == "" {
+		return nil, fmt.Errorf("worktree branch is empty")
+	}
+	result := &MergeWorktreeResult{DryRun: opts.DryRun}
+
+	if !opts.DryRun {
+		status, err := runWorktreeGit(ctx, cfg, repoDir, nil, "status", "--porcelain")
+		if err != nil {
+			return nil, fmt.Errorf("check main repo status: %w", err)
+		}
+		if strings.TrimSpace(string(status)) != "" {
+			return nil, fmt.Errorf("main repository has uncommitted changes; commit or stash before merging")
+		}
+	}
+
+	if strings.TrimSpace(wtPath) != "" {
+		if _, err := os.Stat(wtPath); err == nil {
+			wtStatus, stErr := runWorktreeGit(ctx, cfg, wtPath, nil, "status", "--porcelain", "--untracked-files=all")
+			if stErr != nil {
+				return nil, fmt.Errorf("check worktree status: %w", stErr)
+			}
+			if strings.TrimSpace(string(wtStatus)) != "" {
+				if out, addErr := runWorktreeGit(ctx, cfg, wtPath, nil, "add", "-A"); addErr != nil {
+					return nil, fmt.Errorf("snapshot worktree git add: %w (%s)", addErr, strings.TrimSpace(string(out)))
+				}
+				snapEnv := []string{
+					"GIT_AUTHOR_NAME=AgentMesh",
+					"GIT_AUTHOR_EMAIL=agentmesh@localhost",
+					"GIT_COMMITTER_NAME=AgentMesh",
+					"GIT_COMMITTER_EMAIL=agentmesh@localhost",
+				}
+				if out, cErr := runWorktreeGit(ctx, cfg, wtPath, snapEnv, "commit", "-m", "agentmesh: snapshot "+branch); cErr != nil {
+					return nil, fmt.Errorf("snapshot worktree commit: %w (%s)", cErr, strings.TrimSpace(string(out)))
+				}
+			}
+		}
+	}
+
+	if opts.DryRun {
+		out, mergeErr := runWorktreeGit(ctx, cfg, repoDir, nil, "merge-tree", "--write-tree", "HEAD", branch)
+		conflicts := parseMergeConflicts(string(out))
+		if len(conflicts) > 0 {
+			result.Conflicts = conflicts
+			result.Summary = fmt.Sprintf("dry-run detected conflicts in %s", strings.Join(conflicts, ", "))
+			return result, nil
+		}
+		if mergeErr != nil {
+			return nil, fmt.Errorf("dry-run merge-tree failed: %w (%s)", mergeErr, strings.TrimSpace(string(out)))
+		}
+		result.Summary = "dry-run merge clean (no conflicts)"
+		return result, nil
+	}
+
+	mergeEnv := []string{
+		"GIT_AUTHOR_NAME=AgentMesh",
+		"GIT_AUTHOR_EMAIL=agentmesh@localhost",
+		"GIT_COMMITTER_NAME=AgentMesh",
+		"GIT_COMMITTER_EMAIL=agentmesh@localhost",
+	}
+	mergeArgs := []string{"merge", "--no-ff", "-m", "Merge " + branch, branch}
+	if opts.Squash {
+		mergeArgs = []string{"merge", "--squash", branch}
+	}
+	out, mergeErr := runWorktreeGit(ctx, cfg, repoDir, mergeEnv, mergeArgs...)
+	if mergeErr != nil {
+		conflicts := listUnmergedPaths(ctx, cfg, repoDir)
+		if len(conflicts) == 0 {
+			conflicts = parseMergeConflicts(string(out))
+		}
+		if len(conflicts) > 0 {
+			_, _ = runWorktreeGit(ctx, cfg, repoDir, nil, "merge", "--abort")
+			result.Conflicts = conflicts
+			result.Summary = fmt.Sprintf("merge aborted due to conflicts in %s", strings.Join(conflicts, ", "))
+			return result, nil
+		}
+		return nil, fmt.Errorf("merge %q failed: %w (%s)", branch, mergeErr, strings.TrimSpace(string(out)))
+	}
+
+	if opts.Squash {
+		if out, err := runWorktreeGit(ctx, cfg, repoDir, mergeEnv, "commit", "-m", "Squash merge "+branch); err != nil {
+			return nil, fmt.Errorf("commit squash merge: %w (%s)", err, strings.TrimSpace(string(out)))
+		}
+	}
+
+	headOut, err := runWorktreeGit(ctx, cfg, repoDir, nil, "rev-parse", "--short", "HEAD")
+	if err != nil {
+		return nil, fmt.Errorf("read HEAD after merge: %w", err)
+	}
+	result.Merged = true
+	result.Commit = strings.TrimSpace(string(headOut))
+	result.Summary = fmt.Sprintf("merged %s into HEAD (%s)", branch, result.Commit)
+	if opts.Cleanup {
+		if err := cleanupWorktree(ctx, cfg, repoDir, wtPath, branch); err != nil {
+			return result, err
+		}
+		result.Cleaned = true
+	}
+	return result, nil
+}
+
+func listUnmergedPaths(ctx context.Context, cfg *config.Config, repoDir string) []string {
+	out, err := runWorktreeGit(ctx, cfg, repoDir, nil, "diff", "--name-only", "--diff-filter=U")
+	if err != nil {
+		return nil
+	}
+	return dedupSorted(strings.Split(strings.TrimSpace(string(out)), "\n"))
+}
+
+func parseMergeConflicts(output string) []string {
+	const marker = "Merge conflict in "
+	var paths []string
+	for _, line := range strings.Split(output, "\n") {
+		idx := strings.Index(line, marker)
+		if idx < 0 {
+			continue
+		}
+		p := strings.Trim(strings.TrimSpace(line[idx+len(marker):]), "\"'")
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return dedupSorted(paths)
+}
+
+func dedupSorted(items []string) []string {
+	seen := make(map[string]bool, len(items))
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		it = strings.TrimSpace(it)
+		if it == "" || seen[it] {
+			continue
+		}
+		seen[it] = true
+		out = append(out, it)
+	}
+	sort.Strings(out)
+	return out
 }

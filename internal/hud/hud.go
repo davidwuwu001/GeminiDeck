@@ -27,6 +27,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /hud/api/runs", h.handleRuns)
 	mux.HandleFunc("POST /hud/api/run", h.handleRun)
 	mux.HandleFunc("POST /hud/api/cancel", h.handleCancel)
+	mux.HandleFunc("GET /hud/api/permissions", h.handlePermissions)
+	mux.HandleFunc("POST /hud/api/permissions/decide", h.handlePermissionDecide)
+	mux.HandleFunc("POST /hud/api/merge", h.handleMerge)
+	mux.HandleFunc("POST /hud/api/cleanup", h.handleCleanup)
 	mux.HandleFunc("GET /hud/events", h.handleSSE)
 }
 
@@ -63,9 +67,10 @@ func (h *Handler) handleRuns(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"runs":  h.mgr.ListSnapshots(30),
-		"pool":  h.mgr.PoolStatus(),
-		"oauth": h.auth.Stats(),
+		"runs":        h.mgr.ListSnapshots(30),
+		"pool":        h.mgr.PoolStatus(),
+		"oauth":       h.auth.Stats(),
+		"permissions": h.mgr.ListPendingPermissions(),
 	})
 }
 
@@ -111,6 +116,112 @@ func (h *Handler) handleCancel(w http.ResponseWriter, r *http.Request) {
 	ok := h.mgr.CancelRun(req.RunID)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"cancelled": ok})
+}
+
+func (h *Handler) handlePermissions(w http.ResponseWriter, r *http.Request) {
+	if !oauth.DirectLocal(r) {
+		http.Error(w, "desktop only", http.StatusForbidden)
+		return
+	}
+	if _, ok := h.auth.ValidateHUD(r); !ok {
+		h.auth.WriteUnauthorized(w)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"permissions": h.mgr.ListPendingPermissions(),
+	})
+}
+
+func (h *Handler) handlePermissionDecide(w http.ResponseWriter, r *http.Request) {
+	if !oauth.DirectLocal(r) {
+		http.Error(w, "desktop only", http.StatusForbidden)
+		return
+	}
+	if _, ok := h.auth.ValidateHUD(r); !ok {
+		h.auth.WriteUnauthorized(w)
+		return
+	}
+	var req struct {
+		ID    string `json:"id"`
+		Allow bool   `json:"allow"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&req); err != nil || strings.TrimSpace(req.ID) == "" {
+		http.Error(w, "id required", http.StatusBadRequest)
+		return
+	}
+	resolved, err := h.mgr.ResolvePermission(req.ID, req.Allow)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id":      resolved.ID,
+		"allowed": req.Allow,
+	})
+}
+
+func (h *Handler) handleMerge(w http.ResponseWriter, r *http.Request) {
+	if !oauth.DirectLocal(r) {
+		http.Error(w, "desktop only", http.StatusForbidden)
+		return
+	}
+	if _, ok := h.auth.ValidateHUD(r); !ok {
+		h.auth.WriteUnauthorized(w)
+		return
+	}
+	var req struct {
+		RunID   string `json:"run_id"`
+		DryRun  bool   `json:"dry_run"`
+		Squash  bool   `json:"squash"`
+		Cleanup bool   `json:"cleanup"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&req); err != nil || strings.TrimSpace(req.RunID) == "" {
+		http.Error(w, "run_id required", http.StatusBadRequest)
+		return
+	}
+	res, err := h.mgr.Manage(r.Context(), agent.ManageRequest{
+		Action:  "merge",
+		RunID:   req.RunID,
+		DryRun:  req.DryRun,
+		Squash:  req.Squash,
+		Cleanup: req.Cleanup,
+	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(res)
+}
+
+func (h *Handler) handleCleanup(w http.ResponseWriter, r *http.Request) {
+	if !oauth.DirectLocal(r) {
+		http.Error(w, "desktop only", http.StatusForbidden)
+		return
+	}
+	if _, ok := h.auth.ValidateHUD(r); !ok {
+		h.auth.WriteUnauthorized(w)
+		return
+	}
+	var req struct {
+		RunID string `json:"run_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&req); err != nil || strings.TrimSpace(req.RunID) == "" {
+		http.Error(w, "run_id required", http.StatusBadRequest)
+		return
+	}
+	res, err := h.mgr.Manage(r.Context(), agent.ManageRequest{
+		Action: "cleanup",
+		RunID:  req.RunID,
+	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(res)
 }
 
 func (h *Handler) handleSSE(w http.ResponseWriter, r *http.Request) {

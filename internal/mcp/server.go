@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/david0077/agentmesh/internal/agent"
@@ -120,6 +121,9 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 
 	switch req.Method {
 	case "initialize":
+		if !testing.Testing() {
+			s.agents.WarmupDefaults()
+		}
 		var params struct {
 			ProtocolVersion string `json:"protocolVersion"`
 		}
@@ -186,6 +190,10 @@ func (s *Server) Tools() []ToolDef {
 								"instruction": map[string]any{"type": "string"},
 								"model":       map[string]any{"type": "string"},
 								"mode":        map[string]any{"type": "string"},
+								"id":          map[string]any{"type": "string"},
+								"depends_on":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+								"verify_cmd":  map[string]any{"type": "string"},
+								"max_retries": map[string]any{"type": "integer"},
 								"worktree":    map[string]any{"type": "boolean"},
 								"engine":      map[string]any{"type": "string", "enum": []string{"acp", "cli"}},
 							},
@@ -196,24 +204,27 @@ func (s *Server) Tools() []ToolDef {
 		},
 		{
 			Name:        "agent_manage",
-			Description: "Manage subagent runs: wait (min 15s), resume completed run, steer active run via cancellation, inspect git diff/logs, cancel, or list runs.",
+			Description: "Manage subagent runs: wait (min 15s), resume, steer, diff, log, merge/cleanup worktree, cancel, or list.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"action"},
 				"properties": map[string]any{
-					"action":    map[string]any{"type": "string", "enum": []string{"wait", "steer", "resume", "diff", "log", "cancel", "list"}},
+					"action":    map[string]any{"type": "string", "enum": []string{"wait", "steer", "resume", "diff", "log", "merge", "cleanup", "cancel", "list"}},
 					"run_id":    map[string]any{"type": "string"},
 					"run_ids":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"message":   map[string]any{"type": "string"},
 					"wait_secs": map[string]any{"type": "integer"},
 					"mode":      map[string]any{"type": "string", "enum": []string{"all", "any"}},
 					"tail":      map[string]any{"type": "integer"},
+					"dry_run":   map[string]any{"type": "boolean"},
+					"squash":    map[string]any{"type": "boolean"},
+					"cleanup":   map[string]any{"type": "boolean"},
 				},
 			},
 		},
 		{
 			Name:        "workspace_read",
-			Description: "Batch parallel read-only inspection: projects, glob, rg, sliced file read, git_status, git_diff, git_log.",
+			Description: "Batch parallel read-only inspection: projects, repo_map, glob, rg, sliced read, git_status, git_diff, git_log.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"ops"},
@@ -225,7 +236,7 @@ func (s *Server) Tools() []ToolDef {
 							"type":     "object",
 							"required": []string{"op"},
 							"properties": map[string]any{
-								"op":         map[string]any{"type": "string", "enum": []string{"projects", "glob", "rg", "read", "git_status", "git_diff", "git_log"}},
+								"op":         map[string]any{"type": "string", "enum": []string{"projects", "repo_map", "glob", "rg", "read", "git_status", "git_diff", "git_log"}},
 								"path":       map[string]any{"type": "string"},
 								"pattern":    map[string]any{"type": "string"},
 								"start_line": map[string]any{"type": "integer"},
@@ -384,6 +395,9 @@ func (s *Server) handleToolsCall(w http.ResponseWriter, r *http.Request, req rpc
 			payload, callErr = s.agents.Manage(ctx, am)
 		}
 	case "workspace_read":
+		if !testing.Testing() {
+			s.agents.WarmupDefaults()
+		}
 		var wr workspace.ReadRequest
 		if err := unmarshalArgs(params.Arguments, &wr); err != nil {
 			callErr = err

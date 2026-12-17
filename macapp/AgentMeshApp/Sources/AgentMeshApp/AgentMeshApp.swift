@@ -7,7 +7,7 @@ struct AgentMeshApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
-        WindowGroup("AgentMesh") {
+        WindowGroup("AgentMesh", id: "main") {
             ContentView()
                 .environmentObject(model)
                 .frame(minWidth: 1060, minHeight: 720)
@@ -18,6 +18,22 @@ struct AgentMeshApp: App {
                     .keyboardShortcut("r", modifiers: [.command])
             }
         }
+
+        MenuBarExtra {
+            MenuBarStatusView()
+                .environmentObject(model)
+        } label: {
+            let active = model.runs.filter(\.active).count
+            let perms = model.pendingPermissions.count
+            if perms > 0 {
+                Label("\(perms)", systemImage: "hand.raised.fill")
+            } else if active > 0 {
+                Label("\(active)", systemImage: "bolt.horizontal.circle.fill")
+            } else {
+                Image(systemName: "network")
+            }
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 
@@ -52,6 +68,8 @@ struct RunSnapshot: Identifiable, Decodable {
     let worktreeBranch: String?
     let changeScope: String?
     let changeWarning: String?
+    let verify: VerifyInfo?
+    let timings: TimingInfo?
 
     var id: String { runID }
     var active: Bool { status == "running" || status == "starting" }
@@ -99,6 +117,7 @@ struct RunSnapshot: Identifiable, Decodable {
         case worktreeBranch = "worktree_branch"
         case changeScope = "change_scope"
         case changeWarning = "change_warning"
+        case verify, timings
     }
 }
 
@@ -145,6 +164,7 @@ struct DashboardPayload: Decodable {
     let runs: [RunSnapshot]
     let pool: [String: Bool]
     let oauth: OAuthStats
+    let permissions: [PendingPermission]?
 }
 
 struct LocalSecret: Decodable {
@@ -232,6 +252,7 @@ private final class LocalOnlySessionDelegate: NSObject, URLSessionTaskDelegate, 
 final class AppModel: ObservableObject {
     @Published var connectionState: ConnectionState = .connecting
     @Published var runs: [RunSnapshot] = []
+    @Published var pendingPermissions: [PendingPermission] = []
     @Published var liveText: [String: String] = [:]
     @Published var projects: [ProjectInfo] = []
     @Published var pool: [String: Bool] = [:]
@@ -291,16 +312,20 @@ final class AppModel: ObservableObject {
     // MARK: - 认证与轮询
 
     func authenticateAndRefresh() async {
+        DesktopNotifier.ensureAuthorized()
         connectionState = .connecting
         let secretURL = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: ".local/state/agentmesh/auth-secret.json")
-        guard let data = try? Data(contentsOf: secretURL),
-              let secret = try? JSONDecoder().decode(LocalSecret.self, from: data) else {
-            connectionState = .needsPermission
+        if let data = try? Data(contentsOf: secretURL),
+           let secret = try? JSONDecoder().decode(LocalSecret.self, from: data) {
+            await authenticate(with: secret.adminPassphrase)
             return
         }
-
-        await authenticate(with: secret.adminPassphrase)
+        if let saved = KeychainStore.load(), !saved.isEmpty {
+            await authenticate(with: saved)
+            return
+        }
+        connectionState = .needsPermission
     }
 
     func authenticateWithEnteredPassphrase() {
@@ -308,7 +333,10 @@ final class AppModel: ObservableObject {
         guard !value.isEmpty else { return }
         Task {
             await authenticate(with: value)
-            if connectionState == .connected { passphrase = "" }
+            if connectionState == .connected {
+                KeychainStore.save(value)
+                passphrase = ""
+            }
         }
     }
 
@@ -361,6 +389,7 @@ final class AppModel: ObservableObject {
             runs = payload.runs
             pool = payload.pool
             oauth = payload.oauth
+            pendingPermissions = payload.permissions ?? []
             connectionState = .connected
             lastRefresh = Date()
             return true
@@ -434,6 +463,12 @@ final class AppModel: ObservableObject {
         let payload = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
         guard let json = payload.data(using: .utf8),
               let update = try? JSONDecoder().decode(HUDUpdate.self, from: json) else { return }
+        if update.type == "permission_request" {
+            DesktopNotifier.post(title: "AgentMesh 需要操作审批", body: update.text ?? "子代理请求执行需要确认的操作")
+        } else if update.type == "run_finished", let status = update.status {
+            let label = status == "completed" ? "任务已完成" : "任务结束（\(status)）"
+            DesktopNotifier.post(title: "AgentMesh \(label)", body: update.runID ?? "")
+        }
         if let runID = update.runID, let text = update.text, !text.isEmpty {
             let piece = update.kind == "message" ? text : "\n[\(update.kind ?? update.type)] \(text)"
             let merged = (liveText[runID] ?? "") + piece
@@ -532,6 +567,79 @@ final class AppModel: ObservableObject {
         return String(text.prefix(200))
     }
 
+    func decidePermission(_ id: String, allow: Bool) {
+        Task {
+            do {
+                var request = URLRequest(url: baseURL.appending(path: "/hud/api/permissions/decide"))
+                request.httpMethod = "POST"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONSerialization.data(withJSONObject: ["id": id, "allow": allow])
+                let (data, response) = try await session.data(for: request)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard code == 200 else {
+                    let msg = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    errorMessage = msg?.isEmpty == false ? msg : "审批失败（HTTP \(code)）"
+                    return
+                }
+                pendingPermissions.removeAll { $0.id == id }
+                notice = allow ? "已允许本次操作" : "已拒绝本次操作"
+                await refreshDashboard()
+            } catch {
+                errorMessage = "审批请求失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func mergeWorktree(_ run: RunSnapshot, dryRun: Bool, squash: Bool, cleanup: Bool) {
+        Task {
+            do {
+                var request = URLRequest(url: baseURL.appending(path: "/hud/api/merge"))
+                request.httpMethod = "POST"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONSerialization.data(withJSONObject: [
+                    "run_id": run.runID,
+                    "dry_run": dryRun,
+                    "squash": squash,
+                    "cleanup": cleanup,
+                ])
+                let (data, response) = try await session.data(for: request)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard code == 200 else {
+                    let msg = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    errorMessage = msg?.isEmpty == false ? msg : "合并失败（HTTP \(code)）"
+                    return
+                }
+                let receipt = try JSONDecoder().decode(MergeReceipt.self, from: data)
+                notice = receipt.summary
+                await refreshDashboard()
+            } catch {
+                errorMessage = "Worktree 合并失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func cleanupWorktree(_ run: RunSnapshot) {
+        Task {
+            do {
+                var request = URLRequest(url: baseURL.appending(path: "/hud/api/cleanup"))
+                request.httpMethod = "POST"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONSerialization.data(withJSONObject: ["run_id": run.runID])
+                let (data, response) = try await session.data(for: request)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard code == 200 else {
+                    let msg = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    errorMessage = msg?.isEmpty == false ? msg : "清理失败（HTTP \(code)）"
+                    return
+                }
+                notice = "已清理 Worktree：\(run.worktreeBranch ?? run.runID)"
+                await refreshDashboard()
+            } catch {
+                errorMessage = "Worktree 清理失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
     func copyDiagnostics() {
         let lines = [
             "服务: \(connectionState.label)",
@@ -589,10 +697,13 @@ struct ContentView: View {
                     PermissionCard()
                         .padding(28)
                 }
-                if let notice = model.notice {
-                    NoticeBanner(text: notice) { model.notice = nil }
-                        .padding(.top, 12)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                VStack(spacing: 8) {
+                    ApprovalBannerStack()
+                    if let notice = model.notice {
+                        NoticeBanner(text: notice) { model.notice = nil }
+                            .padding(.top, 8)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                 }
             }
             .animation(.easeOut(duration: 0.2), value: model.notice)
@@ -1250,8 +1361,28 @@ struct RunDetailView: View {
                         if let branch = run.worktreeBranch, !branch.isEmpty {
                             MetaRow(label: "Worktree", value: branch)
                         }
+                        if let timings = run.timings, !timings.summaryLine.isEmpty {
+                            MetaRow(label: "阶段耗时", value: timings.summaryLine)
+                        }
                     }
                 }
+
+                if let v = run.verify {
+                    DetailSection(title: v.passed ? "自动验收（通过）" : "自动验收（失败）") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(v.command) · 第 \(v.attempts) 次 · \(v.durationMS)ms · exit \(v.exitCode)")
+                                .font(.caption.monospaced())
+                                .foregroundStyle(v.passed ? .green : .red)
+                            if let out = v.output, !out.isEmpty {
+                                Text(out)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+
+                WorktreeActionsBar(run: run)
 
                 if let error = run.error, !error.isEmpty {
                     DetailSection(title: "错误") {
