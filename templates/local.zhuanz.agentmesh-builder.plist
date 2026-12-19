@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>local.zhuanz.agentmesh-builder</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/zsh</string>
+        <string>/Users/Zhuanz/Documents/project/gemini-mcp/scripts/host-runner.sh</string>
+    </array>
+    <key>WatchPaths</key>
+    <array>
+        <string>/Users/Zhuanz/Documents/project/gemini-mcp/.gemini-task/build.trigger</string>
+    </array>
+    <key>ThrottleInterval</key>
+    <integer>1</integer>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>StandardOutPath</key>
+    <string>/tmp/agentmesh-builder.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/agentmesh-builder.log</string>
+</dict>
+</plist>
