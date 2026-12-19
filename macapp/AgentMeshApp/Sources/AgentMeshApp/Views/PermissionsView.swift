@@ -30,6 +30,13 @@ struct PermissionsView: View {
                     Label("刷新", systemImage: "arrow.clockwise")
                 }
                 Button {
+                    resetToInitialDefaults()
+                } label: {
+                    Label("还原默认", systemImage: "arrow.counterclockwise")
+                }
+                .disabled(payload == nil)
+                .help("恢复为初始推荐策略（标准档位 + 6 项常用开发预设，清空自定义规则）")
+                Button {
                     savePolicy()
                 } label: {
                     Label("保存策略", systemImage: "checkmark.circle.fill")
@@ -374,6 +381,23 @@ struct PermissionsView: View {
         selectedPresets = Set(policy.presets)
         rulesDraft = policy.rules
         dirty = false
+    }
+
+    private func resetToInitialDefaults() {
+        defaultAction = "ask"
+        applyRecommendedPresets(for: "ask")
+        rulesDraft = []
+        let next = HostPolicyConfigModel(
+            defaultAction: defaultAction,
+            presets: Array(selectedPresets).sorted(),
+            rules: []
+        )
+        Task {
+            if await model.saveHostPolicy(next) {
+                syncFromModel()
+                model.notice = "已还原为初始默认策略（标准档位 · 6 项日常预设）"
+            }
+        }
     }
 
     private func savePolicy() {
