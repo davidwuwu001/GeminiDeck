@@ -20,11 +20,11 @@
 - [x] AM-014 ACP · `TestIdleLease` 通过；`Acquire/release` 已接入调度，实机并行与续接通过
 - [x] AM-015 Mac · Release 构建签名通过；界面实测异步派发（UI_V2_OK）、SSE 实时推送、执行中「中断」回执（已中断 1.7s）
 - [x] AM-016 浏览器及 Shell · console 实测返回真实 CDP 事件源；`TestTimeoutKillsProcessGroup`、输出限幅与 UTF-8 边界等 9 项 shell 测试通过
-- [x] AM-017 基准 · 15 轮交替 A/B 全部成功，报告见 `docs/benchmarks/agentmesh-ab-20261217.json`
+- [x] AM-017 基准 · 15 轮交替 A/B 全部成功，报告见 `docs/archive/agentmesh-ab-20261217.json`
 - [x] AM-018 集成 · race/vet/签名/部署/healthz/doctor --agents/15 轮基准/App 界面闭环均通过；发布记录见 changelog。Gemini 网页 V2/V3 端到端复测列入观察项（OAuth 未变，工具层向后兼容）
 - [x] AM-019 Mac App 图标 · `make-app-icon.swift` 生成全套 icns；Finder 与 App 内侧栏实测渲染深蓝节点网格图标，128px 结构清晰
 
-已完成与验收数据见 [docs/changelog.md](docs/changelog.md)；当前技术设计见 [docs/specs/agentmesh-v1-design.md](docs/specs/agentmesh-v1-design.md)。
+已完成与验收数据见 [docs/changelog.md](docs/changelog.md)；V1 历史设计见 [docs/archive/agentmesh-v1-design.md](docs/archive/agentmesh-v1-design.md)。
 
 ## 当前阻塞 / 待人工操作
 

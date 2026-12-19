@@ -56,4 +56,4 @@
 
 ## 3. 旧 WebCodex 退路（仅当 AgentMesh 不可用且用户明确同意时）
 
-旧连接器名为 `Webcodex`。其入口和 19 项权限仍保留，但工具集更大、描述更长；不要再把它当成默认连接器。旧版完整指令可从本仓库历史版本恢复，或参考 `docs/troubleshooting.md`。
+旧连接器名为 `Webcodex`。其入口和 19 项权限仍保留，但工具集更大、描述更长；不要再把它当成默认连接器。旧版完整指令可从本仓库历史版本恢复，或参考 `legacy/webcodex/troubleshooting.md`。

@@ -18,3 +18,4 @@ oauth-state.json
 /agentmesh
 macapp/AgentMeshApp/.build/
 macapp/AgentMesh.app/
+.gemini-task/
