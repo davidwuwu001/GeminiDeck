@@ -785,6 +785,7 @@ struct ContentView: View {
 
 struct Sidebar: View {
     @EnvironmentObject private var model: AppModel
+    @State private var hoveredID: String?
     private let items = [
         ("overview", "总览", "square.grid.2x2"),
         ("runs", "运行队列", "bolt.horizontal.circle"),
@@ -806,17 +807,30 @@ struct Sidebar: View {
 
             Text("工作台").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.bottom, 10)
             ForEach(items, id: \.0) { item in
+                let isSelected = model.selectedSection == item.0
+                let isHovered = hoveredID == item.0
                 Button {
                     withAnimation(.easeOut(duration: 0.18)) { model.selectedSection = item.0 }
                 } label: {
                     Label(item.1, systemImage: item.2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 10).padding(.horizontal, 12)
-                        .background(model.selectedSection == item.0 ? Color.white.opacity(0.1) : .clear)
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                        .background(
+                            RoundedRectangle(cornerRadius: 9)
+                                .fill(isSelected ? Color.white.opacity(0.1) : (isHovered ? Color.white.opacity(0.05) : Color.clear))
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 9))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(model.selectedSection == item.0 ? .white : .secondary)
+                .contentShape(RoundedRectangle(cornerRadius: 9))
+                .foregroundStyle(isSelected ? .white : (isHovered ? .white.opacity(0.9) : .secondary))
+                .onHover { hovering in
+                    if hovering {
+                        hoveredID = item.0
+                    } else if hoveredID == item.0 {
+                        hoveredID = nil
+                    }
+                }
             }
 
             Spacer()
