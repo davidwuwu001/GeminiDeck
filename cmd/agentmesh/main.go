@@ -36,6 +36,8 @@ func main() {
 		cmdInit(os.Args[2:])
 	case "oauth":
 		cmdOAuth(os.Args[2:])
+	case "host-run":
+		cmdHostRun(os.Args[2:])
 	case "version", "--version":
 		fmt.Printf("%s %s\n", mcp.ServerName, mcp.ServerVersion)
 	default:

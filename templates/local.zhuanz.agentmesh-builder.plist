@@ -6,8 +6,10 @@
     <string>local.zhuanz.agentmesh-builder</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/bin/zsh</string>
-        <string>/Users/Zhuanz/Documents/project/gemini-mcp/scripts/host-runner.sh</string>
+        <string>/Users/Zhuanz/.local/state/agentmesh/bin/agentmesh</string>
+        <string>host-run</string>
+        <string>--repo</string>
+        <string>/Users/Zhuanz/Documents/project/gemini-mcp</string>
     </array>
     <key>WatchPaths</key>
     <array>
