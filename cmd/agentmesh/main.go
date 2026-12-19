@@ -210,9 +210,10 @@ func cmdServe(args []string) {
 			w.Header().Set("Referrer-Policy", "same-origin")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			origin := r.Header.Get("Origin")
+			publicOrigin := authSrv.PublicOrigin()
 			localHUD := r.Host == cfg.ListenAddr && strings.HasPrefix(r.URL.Path, "/hud/") && oauth.DirectLocal(r)
 			form := r.Method == "POST" && (strings.HasPrefix(r.URL.Path, "/hud/") || r.URL.Path == "/oauth/authorize")
-			if (r.Host != cfg.ListenAddr && "https://"+r.Host != cfg.PublicOrigin) || (origin != "" && origin != cfg.PublicOrigin) || (form && origin != cfg.PublicOrigin && !localHUD) {
+			if (r.Host != cfg.ListenAddr && "https://"+r.Host != publicOrigin) || (origin != "" && origin != publicOrigin) || (form && origin != publicOrigin && !localHUD) {
 				http.Error(w, "forbidden", 403)
 				return
 			}

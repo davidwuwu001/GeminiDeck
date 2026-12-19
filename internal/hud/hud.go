@@ -33,6 +33,18 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /hud/api/cleanup", h.handleCleanup)
 	mux.HandleFunc("GET /hud/api/fallback", h.handleFallbackGet)
 	mux.HandleFunc("POST /hud/api/fallback", h.handleFallbackUpdate)
+	mux.HandleFunc("GET /hud/api/env/probe", h.handleEnvProbe)
+	mux.HandleFunc("GET /hud/api/projects", h.handleProjectsGet)
+	mux.HandleFunc("POST /hud/api/projects", h.handleProjectsUpsert)
+	mux.HandleFunc("DELETE /hud/api/projects", h.handleProjectsDelete)
+	mux.HandleFunc("GET /hud/api/agents", h.handleAgentsGet)
+	mux.HandleFunc("POST /hud/api/agents", h.handleAgentsUpdate)
+	mux.HandleFunc("POST /hud/api/agents/test", h.handleAgentTest)
+	mux.HandleFunc("GET /hud/api/connection", h.handleConnectionGet)
+	mux.HandleFunc("POST /hud/api/connection/origin", h.handleConnectionOriginUpdate)
+	mux.HandleFunc("POST /hud/api/connection/oauth/redirect-uri", h.handleOAuthRedirectAdd)
+	mux.HandleFunc("DELETE /hud/api/connection/oauth/redirect-uri", h.handleOAuthRedirectDelete)
+	mux.HandleFunc("POST /hud/api/connection/tools", h.handleConnectionToolsUpdate)
 	mux.HandleFunc("GET /hud/events", h.handleSSE)
 }
 

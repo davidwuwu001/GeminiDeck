@@ -11,15 +11,23 @@ import (
 
 const (
 	DefaultListenAddr     = "127.0.0.1:57100"
-	DefaultPublicOrigin   = "https://agent.omji.top"
+	DefaultPublicOrigin   = "http://127.0.0.1:57100"
 	DefaultResponseMode   = "text_only"
 	DefaultSmartWaitSecs  = 35
 	DefaultWaitMinSecs    = 15
 	DefaultWaitSecs       = 40
 	DefaultMaxConcurrency = 4
-	DefaultPathEnv        = "/Users/Zhuanz/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+	DefaultPathEnv        = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 	DefaultNoProxyEnv     = "127.0.0.1,localhost,::1"
 )
+
+func defaultPathEnv() string {
+	home, _ := os.UserHomeDir()
+	if home == "" {
+		return DefaultPathEnv
+	}
+	return filepath.Join(home, ".local", "bin") + ":" + DefaultPathEnv
+}
 
 type Project struct {
 	ID   string `json:"id"`
@@ -97,46 +105,32 @@ func DefaultConfig() *Config {
 		SmartWaitSecs:  DefaultSmartWaitSecs,
 		MinWaitSecs:    DefaultWaitMinSecs,
 		MaxConcurrency: DefaultMaxConcurrency,
-		PathEnv:        DefaultPathEnv,
+		PathEnv:        defaultPathEnv(),
 		NoProxyEnv:     DefaultNoProxyEnv,
-		DefaultProject: "gemini-mcp",
-		Projects: []Project{
-			{ID: "gemini-mcp", Name: "gemini-mcp", Path: filepath.Join(home, "Documents/project/gemini-mcp")},
-			{ID: "kb", Name: "个人知识库系统", Path: filepath.Join(home, "Documents/project/个人知识库系统")},
-			{ID: "wuren", Name: "wuren-projects", Path: filepath.Join(home, "Documents/project/wuren-projects")},
-			{ID: "miniapp", Name: "小程序上线", Path: filepath.Join(home, "Documents/project/wuren-projects/小程序上线")},
-			{ID: "sop", Name: "沟通记录和SOP的整理", Path: filepath.Join(home, "Documents/project/wuren-projects/小程序上线/沟通记录和SOP的整理")},
-			{ID: "self-upgrade", Name: "线上系统自研升级", Path: filepath.Join(home, "Documents/project/个人知识库系统/02-项目管理/线上系统自研升级")},
-			{ID: "tangzai-app", Name: "tangzai-app", Path: filepath.Join(home, ".codex/worktrees/system-v2-upgrade/tangzai-app")},
-		},
-		AllowedRoots: []string{
-			filepath.Join(home, "Documents/project"),
-			filepath.Join(home, ".codex/worktrees"),
-			filepath.Join(home, ".skillshub"),
-		},
-		SSHHosts:       []string{"pub-118", "pub-47", "pub-14", "pub-47-84", "pub-43", "pub-43-106"},
+		DefaultProject: "",
+		Projects:       []Project{},
+		AllowedRoots:   []string{},
+		SSHHosts:       []string{},
 		SkillsRoots:    []string{filepath.Join(home, ".skillshub")},
 		BrowserHarness: filepath.Join(home, ".local/bin/browser-harness"),
-		CodexCuBin:     filepath.Join(home, ".local/state/webcodex/codex-cu-mcp/bin/codex-cu-mcp"),
+		CodexCuBin:     "",
 		Agents: []AgentProvider{
 			{
 				ID:            "codex",
 				Name:          "Codex",
-				DefaultModel:  "gpt-6.3-astra",
 				Engine:        "acp",
-				ACPCommand:    "/opt/homebrew/bin/node",
-				ACPArgs:       []string{"/opt/homebrew/bin/codex-acp"},
-				CLICommand:    "/opt/homebrew/bin/codex",
+				ACPCommand:    "node",
+				ACPArgs:       []string{"codex-acp"},
+				CLICommand:    "codex",
 				AllowFallback: true,
 			},
 			{
 				ID:            "claude",
 				Name:          "Claude Code",
 				Engine:        "acp",
-				ACPCommand:    "/opt/homebrew/bin/node",
-				ACPArgs:       []string{"/opt/homebrew/bin/claude-agent-acp"},
-				CLICommand:    filepath.Join(home, ".local/bin/claude"),
-				DefaultModel:  "qoder/mmodel_latest",
+				ACPCommand:    "node",
+				ACPArgs:       []string{"claude-agent-acp"},
+				CLICommand:    "claude",
 				AllowFallback: true,
 			},
 		},
@@ -209,7 +203,7 @@ func (cfg *Config) applyDefaults() {
 		cfg.MaxConcurrency = DefaultMaxConcurrency
 	}
 	if cfg.PathEnv == "" {
-		cfg.PathEnv = DefaultPathEnv
+		cfg.PathEnv = defaultPathEnv()
 	}
 	if cfg.NoProxyEnv == "" {
 		cfg.NoProxyEnv = DefaultNoProxyEnv

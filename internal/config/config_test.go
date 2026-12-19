@@ -70,3 +70,19 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected loaded config: %+v", loaded)
 	}
 }
+
+func TestDefaultConfigIsDepersonalized(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.PublicOrigin != "http://127.0.0.1:57100" {
+		t.Fatalf("expected generic local default public_origin, got %q", cfg.PublicOrigin)
+	}
+	if len(cfg.Projects) != 0 || cfg.DefaultProject != "" {
+		t.Fatalf("expected empty default projects, got %+v (default=%q)", cfg.Projects, cfg.DefaultProject)
+	}
+	if len(cfg.SSHHosts) != 0 {
+		t.Fatalf("expected empty default ssh hosts, got %+v", cfg.SSHHosts)
+	}
+	if len(cfg.Agents) < 2 {
+		t.Fatalf("expected default codex & claude providers, got %+v", cfg.Agents)
+	}
+}

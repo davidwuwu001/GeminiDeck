@@ -164,6 +164,47 @@ func NewServer(publicOrigin, stateDir string, allowDCR bool) (*Server, *Bootstra
 var googleRedirect = regexp.MustCompile(`^https://oauth-redirect\.googleusercontent\.com/r/[A-Za-z0-9_-]+$`)
 var verifierPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
 
+func (srv *Server) PublicOrigin() string {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	return srv.publicOrigin
+}
+
+func (srv *Server) SetPublicOrigin(origin string) error {
+	clean := strings.TrimRight(strings.TrimSpace(origin), "/")
+	if !strings.HasPrefix(clean, "https://") && !strings.HasPrefix(clean, "http://127.0.0.1") {
+		return fmt.Errorf("public_origin must use https:// or http://127.0.0.1, got %q", origin)
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	oldOrigin := srv.publicOrigin
+	if clean == oldOrigin {
+		return nil
+	}
+	srv.publicOrigin = clean
+	for i := range srv.state.AccessTokens {
+		if srv.state.AccessTokens[i].ClientID == "local-admin" {
+			srv.state.AccessTokens[i].Resource = clean + "/mcp"
+		} else if srv.state.AccessTokens[i].Resource == oldOrigin+"/hud" {
+			srv.state.AccessTokens[i].Resource = clean + "/hud"
+		}
+	}
+	if err := srv.saveLocked(); err != nil {
+		srv.publicOrigin = oldOrigin
+		return err
+	}
+	secretPath := filepath.Join(filepath.Dir(srv.statePath), "auth-secret.json")
+	if rawSec, err := os.ReadFile(secretPath); err == nil {
+		var sec BootstrapSecrets
+		if json.Unmarshal(rawSec, &sec) == nil {
+			sec.MCPURL = clean + "/mcp"
+			sec.HUDURL = clean + "/hud"
+			_ = writeJSONAtomic(secretPath, &sec, 0o600)
+		}
+	}
+	return nil
+}
+
 func (srv *Server) AddRedirectURI(clientID, redirectURI string) error {
 	redirectURI = strings.TrimSpace(redirectURI)
 	if !googleRedirect.MatchString(redirectURI) {
@@ -184,6 +225,70 @@ func (srv *Server) AddRedirectURI(clientID, redirectURI string) error {
 		}
 	}
 	return fmt.Errorf("client %q not found", clientID)
+}
+
+func (srv *Server) RemoveRedirectURI(clientID, redirectURI string) error {
+	redirectURI = strings.TrimSpace(redirectURI)
+	if redirectURI == "" {
+		return fmt.Errorf("redirect_uri is required")
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	for idx := range srv.state.Clients {
+		client := &srv.state.Clients[idx]
+		if clientID == "" && !client.Dynamic || client.ClientID == clientID {
+			filtered := make([]string, 0, len(client.RedirectURIs))
+			found := false
+			for _, existing := range client.RedirectURIs {
+				if existing == redirectURI {
+					found = true
+					continue
+				}
+				filtered = append(filtered, existing)
+			}
+			if !found {
+				return fmt.Errorf("redirect_uri %q not found", redirectURI)
+			}
+			client.RedirectURIs = filtered
+			return srv.saveLocked()
+		}
+	}
+	return fmt.Errorf("client %q not found", clientID)
+}
+
+// ConnectionInfo 返回仅供本机桌面控制台使用的 OAuth 与 MCP 配对信息。
+func (srv *Server) ConnectionInfo() map[string]any {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	srv.pruneExpiredLocked()
+	var primary Client
+	for _, c := range srv.state.Clients {
+		if !c.Dynamic {
+			primary = c
+			break
+		}
+	}
+	redirects := append([]string(nil), primary.RedirectURIs...)
+	if redirects == nil {
+		redirects = []string{}
+	}
+	activeRefresh := 0
+	now := time.Now().Unix()
+	for _, tok := range srv.state.RefreshTokens {
+		if !tok.Revoked && tok.ExpiresAt > now {
+			activeRefresh++
+		}
+	}
+	return map[string]any{
+		"public_origin":         srv.publicOrigin,
+		"mcp_url":               srv.publicOrigin + "/mcp",
+		"hud_url":               srv.publicOrigin + "/hud",
+		"client_id":             primary.ClientID,
+		"client_secret":         primary.ClientSecret,
+		"redirect_uris":         redirects,
+		"clients":               len(srv.state.Clients),
+		"active_refresh_tokens": activeRefresh,
+	}
 }
 
 func DirectLocal(r *http.Request) bool {
@@ -329,26 +434,29 @@ func (srv *Server) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (srv *Server) WriteUnauthorized(w http.ResponseWriter) {
-	w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource"`, srv.publicOrigin))
+	origin := srv.PublicOrigin()
+	w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource"`, origin))
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusUnauthorized)
 	_, _ = w.Write([]byte(`{"error":"invalid_token"}`))
 }
 
 func (srv *Server) handleProtectedResourceMetadata(w http.ResponseWriter, r *http.Request) {
+	origin := srv.PublicOrigin()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"resource":                 srv.publicOrigin + "/mcp",
-		"authorization_servers":    []string{srv.publicOrigin},
+		"resource":                 origin + "/mcp",
+		"authorization_servers":    []string{origin},
 		"bearer_methods_supported": []string{"header"},
 		"scopes_supported":         []string{DefaultScope},
 	})
 }
 
 func (srv *Server) handleAuthServerMetadata(w http.ResponseWriter, r *http.Request) {
+	origin := srv.PublicOrigin()
 	meta := map[string]any{
-		"issuer":                                srv.publicOrigin,
-		"authorization_endpoint":                srv.publicOrigin + "/oauth/authorize",
-		"token_endpoint":                        srv.publicOrigin + "/oauth/token",
+		"issuer":                                origin,
+		"authorization_endpoint":                origin + "/oauth/authorize",
+		"token_endpoint":                        origin + "/oauth/token",
 		"response_types_supported":              []string{"code"},
 		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
 		"token_endpoint_auth_methods_supported": []string{"client_secret_post", "client_secret_basic"},
@@ -410,7 +518,7 @@ func (srv *Server) handleAuthorizeGet(w http.ResponseWriter, r *http.Request) {
 		"RedirectURI":         redirectURI,
 		"State":               q.Get("state"),
 		"Scope":               fallbackString(q.Get("scope"), DefaultScope),
-		"Resource":            fallbackString(q.Get("resource"), srv.publicOrigin+"/mcp"),
+		"Resource":            fallbackString(q.Get("resource"), srv.PublicOrigin()+"/mcp"),
 		"CodeChallenge":       q.Get("code_challenge"),
 		"CodeChallengeMethod": q.Get("code_challenge_method"),
 	})
@@ -441,7 +549,7 @@ func (srv *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 			"RedirectURI":         redirectURI,
 			"State":               r.FormValue("state"),
 			"Scope":               fallbackString(r.FormValue("scope"), DefaultScope),
-			"Resource":            fallbackString(r.FormValue("resource"), srv.publicOrigin+"/mcp"),
+			"Resource":            fallbackString(r.FormValue("resource"), srv.PublicOrigin()+"/mcp"),
 			"CodeChallenge":       r.FormValue("code_challenge"),
 			"CodeChallengeMethod": r.FormValue("code_challenge_method"),
 			"Error":               "口令不正确，请重试。",
@@ -475,12 +583,16 @@ func (srv *Server) handleAuthorizePost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (srv *Server) validGrant(v url.Values, challenge bool) bool {
+	return srv.validGrantWithOrigin(v, challenge, srv.PublicOrigin())
+}
+
+func (srv *Server) validGrantWithOrigin(v url.Values, challenge bool, origin string) bool {
 	for _, vs := range v {
 		if len(vs) != 1 {
 			return false
 		}
 	}
-	if fallbackString(v.Get("scope"), DefaultScope) != DefaultScope || fallbackString(v.Get("resource"), srv.publicOrigin+"/mcp") != srv.publicOrigin+"/mcp" {
+	if fallbackString(v.Get("scope"), DefaultScope) != DefaultScope || fallbackString(v.Get("resource"), origin+"/mcp") != origin+"/mcp" {
 		return false
 	}
 	if !challenge {
@@ -514,7 +626,7 @@ func (srv *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 	defer srv.mu.Unlock()
 	srv.pruneExpiredLocked()
 
-	if !srv.validGrant(r.PostForm, false) || r.URL.RawQuery != "" {
+	if !srv.validGrantWithOrigin(r.PostForm, false, srv.publicOrigin) || r.URL.RawQuery != "" {
 		writeJSON(w, 400, map[string]string{"error": "invalid_request"})
 		return
 	}
