@@ -4,7 +4,7 @@
 
 - **AgentMesh（主用）**：`https://agent.omji.top/mcp`，本机 `127.0.0.1:57100`。Go 单二进制、9 个紧凑工具、共享手动 OAuth 客户端、两账号完整授权。
 - **WebCodex Desktop（保留退路 / A/B 基线）**：`https://webcodex.omji.top/mcp`，保留原有 19 项权限、项目、Skills、浏览器扩展与其他工具，不随 AgentMesh 改造而删除。
-- **AgentMesh macOS App（本机控制台）**：`macapp/AgentMesh.app`，连接本机 `127.0.0.1:57100`，提供状态总览、任务派发、运行队列、项目与诊断；正式图标由 `macapp/make-app-icon.swift` 生成（节点网格「A」形）。
+- **AgentMesh macOS App（本机控制台 v3）**：`macapp/AgentMesh.app`，连接本机 `127.0.0.1:57100`，提供状态总览、任务派发、运行队列、项目与诊断、菜单栏常驻、Keychain 口令持久化、系统通知、实时权限审批横幅与 Worktree 一键预检/合并/清理；正式图标由 `macapp/make-app-icon.swift` 生成（节点网格「A」形）。
 
 > **安全原则**：仅在本仓库保存脱敏模板、路径索引与体检脚本。PAT、OAuth Client Secret、Cloudflare Token、SSH 私钥与运行令牌都保存在本机 `0600` 文件中，禁止写入仓库或输出到终端。
 
@@ -49,12 +49,12 @@ python3 scripts/doctor.py
 
 | 能力 | 入口 | 验证状态 |
 |---|---|---|
-| 本地/SSH 命令 | `shell_exec` | 本地 echo 中位约 12 ms；`pub-118` 只读返回 `ssh_ok` |
-| 工作区批量读/编辑 | `workspace_read` / `workspace_edit` | 批量读、临时文件写读删通过；路径白名单与符号链接反例有单测 |
-| Codex + Claude 子代理 | `agent_run` / `agent_manage` | 实机并行返回预期标记；Codex 热续接通过；ACP 权限默认拒绝 |
+| 本地/SSH 命令与安全护栏 | `shell_exec` | 本地 echo 中位约 12 ms；`pub-118` 只读返回 `ssh_ok`；v3 代码层安全护栏（阻断毁灭性删除、清盘、敏感凭据访问、强推受保护分支）单测通过 |
+| 工作区批量读/编辑/结构索引 | `workspace_read` / `workspace_edit` | 批量读、临时文件写读删通过；路径白名单、符号链接反例与 v3 `repo_map` / doublestar glob 有单测 |
+| Codex + Claude 子代理编排 | `agent_run` / `agent_manage` | 实机并行返回预期标记；Codex 热续接通过；v3 新增 ACP 预热/stderr 诊断、DAG + verify 自动验收自愈、Worktree 预检/合并/清理及双向人工审批中心（默认 fail-closed），单测全绿 |
 | Chrome 页面验收 | `browser_verify` | `tabs` / `eval` / `console` / `screenshot` 通过；依赖 browser-harness 守护进程与本机 TCC 权限 |
-| macOS 桌面验收 | `desktop_control` | Finder 截图压缩通过；依赖 codex-cu 与辅助功能 |
-| SkillHub | `skills_use` | `browser-harness` 索引命中；按节读取通过 |
+| macOS 桌面验收 | `desktop_control` | Finder 截图压缩通过；依赖 codex-cu 与辅助功能；已补桥接层单测 |
+| SkillHub | `skills_use` | `browser-harness` 索引命中；按节读取与路径安全边界已补单测 |
 | 多账号 OAuth | `agentmesh oauth stats` | 当前 1 个客户端、2 个已登记 Google 回调、2 个有效刷新令牌 |
 
 **重要限制**

@@ -1,5 +1,26 @@
 # 变更与验收记录
 
+## 2026-12-17 — AgentMesh V3 能力升级与单测补强（`870bed1` 起）
+
+工作区：本地 `main`，在 V2 基线（`64b1eed`）上合入 V3 能力升级并补齐核心薄弱模块单测。
+
+### 完成内容
+
+- **Workspace 结构化检索**（`internal/workspace/workspace.go`）：新增 `repo_map` 仓库结构映射与 doublestar (`**`) glob 匹配。
+- **ACP 预热与诊断**（`internal/agent/acp_pool.go`）：补充热池预热流程与子进程 stderr 诊断采集。
+- **DAG + Verify 自愈流水线**（`internal/agent/pipeline.go`）：支持同批次任务 `id`/`depends_on` 依赖校验与无环检测、任务完成后自动执行验证命令、失败后构造重试修复提示，以及分阶段耗时统计（`RunTimings`）。
+- **Worktree 完整生命周期**（`internal/agent/worktree.go`）：新增 `mergeWorktree`（支持 `dry_run` 冲突预检、`squash` 合入、冲突自动 `merge --abort`）与 `cleanupWorktree`。
+- **双向人工审批中心**（`internal/agent/approval.go`、`internal/hud/hud.go`）：将 ACP `session/request_permission` 接入本机 HUD/App 实时审批，默认 fail-closed（无本机订阅或 30 秒超时自动拒绝）。
+- **Shell 安全护栏**（`internal/shell/guard.go`）：在执行前拦截根/主目录毁灭性删除、磁盘擦除、Fork 炸弹、敏感凭据文件读取及受保护分支强推。
+- **macOS 控制面 v3**（`macapp/AgentMeshApp/Sources/AgentMeshApp/ControlPlaneV3.swift`、`AgentMeshApp.swift`）：新增菜单栏常驻（`MenuBarExtra`）、Keychain 口令持久化/清除、原生系统通知、实时权限审批横幅、自动验收/阶段耗时展示及 Worktree 一键预检/合并/清理操作条。
+- **单元测试补强**：新增 `internal/mcp/progress_test.go`、`internal/verify/skills_test.go`、`internal/verify/desktop_test.go`、`internal/agent/cli_fallback_test.go`。
+
+### 验证状态
+
+- `go test -race ./...` 全 8 个 `internal/*` 包全绿，`go vet ./...` 零告警；`scripts/build-agentmesh.sh` 固定签名（`com.zhuanz.agentmesh`）通过并部署，`launchctl kickstart` 后 `/healthz` 返回 `ok: true`。
+- `python3 scripts/agentmesh-doctor.py --agents` 实机全过：`initialize` 3.3 ms、`tools/list` 1.5 ms（4,792 B，9 工具）、`shell_exec` 53.9 ms；Codex + Claude 并行（12,938 ms / 5,779 ms）与 Codex 同会话热续接（6,149 ms）均返回预期标记。
+- 待补专项实机闭环：Worktree 并发合并/清理、DAG+verify 自愈流水线及 macOS App 实时审批界面验收。
+
 ## 2026-12-17 — AgentMesh V2 并行加固与实测（AM-011 至 AM-017）
 
 工作区：本地 `main`，基于 `ce8f96c`，六个子代理并行实现后由主线程集成。旧 WebCodex 未改动。
