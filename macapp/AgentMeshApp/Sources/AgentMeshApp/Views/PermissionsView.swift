@@ -43,17 +43,24 @@ struct PermissionsView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     // 1. 默认安全模式
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("未命中白名单时的默认动作", systemImage: "shield.lefthalf.filled")
+                        Label("安全策略档位（联动下方白名单开关）", systemImage: "shield.lefthalf.filled")
                             .font(.headline)
-                        Picker("默认策略", selection: $defaultAction) {
+                        Picker("默认策略", selection: Binding(
+                            get: { defaultAction },
+                            set: { next in
+                                guard next != defaultAction else { return }
+                                defaultAction = next
+                                applyRecommendedPresets(for: next)
+                                dirty = true
+                            }
+                        )) {
                             Text("宽松：仅拦截硬红线").tag("allow")
                             Text("标准：未命中则弹窗审批").tag("ask")
                             Text("严格：仅放行白名单").tag("deny")
                         }
                         .pickerStyle(.segmented)
-                        .onChange(of: defaultAction) { _, _ in dirty = true }
 
-                        Text("说明：以下 5 条底层硬红线由代码安全护栏永久拦截，不受任何白名单或默认策略覆盖。")
+                        Text("切换档位会自动联动下方预设开关到推荐组合，你仍可继续微调单项开关。以下 5 条底层硬红线永久拦截，不受任何档位或白名单覆盖。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
@@ -94,8 +101,29 @@ struct PermissionsView: View {
 
                     // 2. 场景预设一键开关
                     VStack(alignment: .leading, spacing: 12) {
-                        Label("常用宿主能力白名单预设", systemImage: "switch.2")
-                            .font(.headline)
+                        HStack {
+                            Label("常用宿主能力白名单预设", systemImage: "switch.2")
+                                .font(.headline)
+                            Spacer()
+                            if let catalog = payload?.presetsCatalog {
+                                let enabledCount = catalog.filter { selectedPresets.contains($0.id) }.count
+                                Text("已开 \(enabledCount) / \(catalog.count)")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                Button("恢复当前档位推荐") {
+                                    applyRecommendedPresets(for: defaultAction)
+                                    dirty = true
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+
+                        if defaultAction == "allow" {
+                            Text("提示：当前为「宽松」档位，即使关闭下方开关，非红线命令仍会自动放行；如需让关闭项触发弹窗审批或拦截，请切换上方为「标准」或「严格」。")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+
                         if let catalog = payload?.presetsCatalog {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 10)], spacing: 10) {
                                 ForEach(catalog) { preset in
@@ -111,8 +139,12 @@ struct PermissionsView: View {
                                         .labelsHidden()
                                         .toggleStyle(.switch)
                                         .controlSize(.small)
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(preset.name).font(.subheadline.weight(.semibold))
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            HStack(spacing: 6) {
+                                                Text(preset.name).font(.subheadline.weight(.semibold))
+                                                Spacer(minLength: 4)
+                                                presetStatusBadge(isOn: isOn)
+                                            }
                                             Text(preset.description).font(.caption).foregroundStyle(.secondary)
                                             Text(preset.patterns.joined(separator: " · "))
                                                 .font(.caption2.monospaced())
@@ -298,6 +330,42 @@ struct PermissionsView: View {
             .padding(.horizontal, 8).padding(.vertical, 2)
             .background(color.opacity(0.16))
             .clipShape(Capsule())
+    }
+
+    private func presetStatusBadge(isOn: Bool) -> some View {
+        let (label, color): (String, Color) = {
+            if isOn {
+                return ("已放行", .green)
+            }
+            switch defaultAction {
+            case "allow": return ("宽松仍放行", .secondary)
+            case "ask": return ("需弹窗审批", .orange)
+            default: return ("已拦截", .red)
+            }
+        }()
+        return Text(label)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.14))
+            .clipShape(Capsule())
+    }
+
+    private func applyRecommendedPresets(for action: String) {
+        let allIDs = Set((payload?.presetsCatalog ?? []).map(\.id))
+        switch action {
+        case "allow":
+            selectedPresets = allIDs
+        case "ask":
+            let standard: Set<String> = [
+                "shell_readonly", "git_ops", "make_build",
+                "swift_xcode", "node_frontend", "open_app",
+            ]
+            selectedPresets = allIDs.intersection(standard)
+        default: // "deny"
+            selectedPresets = allIDs.intersection(["shell_readonly"])
+        }
     }
 
     private func syncFromModel() {
