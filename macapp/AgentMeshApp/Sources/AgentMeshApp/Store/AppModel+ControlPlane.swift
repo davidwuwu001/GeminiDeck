@@ -243,9 +243,10 @@ extension AppModel {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
+        panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "添加工作区"
-        panel.message = "选择允许 Gemini 与本地代理访问的项目文件夹"
+        panel.message = "选择或新建允许 Gemini 与本地代理访问的项目文件夹"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let path = url.path
         let name = url.lastPathComponent
