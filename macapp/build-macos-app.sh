@@ -22,7 +22,7 @@ fi
 
 swift build -c release --package-path "$root/AgentMeshApp" --product AgentMeshApp
 rm -rf "$app_dir"
-mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
+mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources" "$app_dir/Contents/Resources/zh-Hans.lproj"
 cp "$build_dir/AgentMeshApp" "$app_dir/Contents/MacOS/AgentMeshApp"
 cp "$root/assets/AppIcon.icns" "$app_dir/Contents/Resources/AppIcon.icns"
 
@@ -44,6 +44,13 @@ cat > "$app_dir/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>zh-Hans</string>
+        <string>zh_CN</string>
+        <string>en</string>
+    </array>
     <key>CFBundleDisplayName</key><string>AgentMesh</string>
     <key>CFBundleExecutable</key><string>AgentMeshApp</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
