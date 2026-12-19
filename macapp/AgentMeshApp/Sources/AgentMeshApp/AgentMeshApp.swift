@@ -52,6 +52,7 @@ struct ContentView: View {
                     case "projects": ProjectsView()
                     case "agents": AgentsView()
                     case "connection": ConnectionView()
+                    case "permissions": PermissionsView()
                     case "diagnostics": DiagnosticsView()
                     default: OverviewView()
                     }
@@ -112,6 +113,7 @@ struct Sidebar: View {
         ("projects", "项目", "folder"),
         ("agents", "代理与模型", "cpu"),
         ("connection", "连接与 MCP", "link.circle"),
+        ("permissions", "权限中心", "shield.lefthalf.filled"),
         ("diagnostics", "诊断", "waveform.path.ecg")
     ]
 

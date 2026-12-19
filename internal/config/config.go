@@ -59,6 +59,21 @@ type PluginConfig struct {
 	Env        map[string]string `json:"env,omitempty"`
 }
 
+type CommandRule struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Pattern     string `json:"pattern"`
+	Action      string `json:"action"`
+	Enabled     bool   `json:"enabled"`
+	ProjectOnly bool   `json:"project_only,omitempty"`
+}
+
+type HostPolicyConfig struct {
+	DefaultAction string        `json:"default_action,omitempty"`
+	Presets       []string      `json:"presets,omitempty"`
+	Rules         []CommandRule `json:"rules,omitempty"`
+}
+
 type Config struct {
 	ConfigPath     string          `json:"-"`
 	ListenAddr     string          `json:"listen_addr"`
@@ -79,8 +94,9 @@ type Config struct {
 	SkillsRoots    []string        `json:"skills_roots"`
 	BrowserHarness string          `json:"browser_harness_bin"`
 	CodexCuBin     string          `json:"codex_cu_bin"`
-	Agents         []AgentProvider `json:"agents"`
-	Plugins        []PluginConfig  `json:"plugins,omitempty"`
+	Agents         []AgentProvider  `json:"agents"`
+	Plugins        []PluginConfig   `json:"plugins,omitempty"`
+	HostPolicy     HostPolicyConfig `json:"host_policy,omitempty"`
 }
 
 func DefaultConfigPath() string {

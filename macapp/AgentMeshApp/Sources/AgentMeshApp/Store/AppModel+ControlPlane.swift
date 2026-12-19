@@ -387,4 +387,56 @@ extension AppModel {
         let raw = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return raw.isEmpty ? fallback : raw
     }
+
+    // MARK: - 宿主命令 3 级权限中心 API
+
+    func loadHostPolicy() async {
+        do {
+            let (data, response) = try await session.data(from: baseURL.appending(path: "/hud/api/permissions/policy"))
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return }
+            policyPayload = try JSONDecoder().decode(PolicyControlPayload.self, from: data)
+        } catch {
+            // 后台加载静默处理
+        }
+    }
+
+    @discardableResult
+    func saveHostPolicy(_ policy: HostPolicyConfigModel) async -> Bool {
+        do {
+            var request = URLRequest(url: baseURL.appending(path: "/hud/api/permissions/policy"))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(policy)
+            let (data, response) = try await session.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200 else {
+                errorMessage = apiErrorText(data, fallback: "保存权限策略失败（HTTP \(code)）")
+                return false
+            }
+            policyPayload = try JSONDecoder().decode(PolicyControlPayload.self, from: data)
+            notice = "宿主命令权限策略已保存并热更新生效"
+            return true
+        } catch {
+            errorMessage = "保存权限策略失败：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    func testHostCommand(_ command: String) async {
+        do {
+            var request = URLRequest(url: baseURL.appending(path: "/hud/api/permissions/test"))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["command": command])
+            let (data, response) = try await session.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200 else {
+                errorMessage = apiErrorText(data, fallback: "试测命令失败（HTTP \(code)）")
+                return
+            }
+            policyTestResult = try JSONDecoder().decode(PolicyTestResult.self, from: data)
+        } catch {
+            errorMessage = "试测命令失败：\(error.localizedDescription)"
+        }
+    }
 }

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -273,4 +274,63 @@ func (mgr *Manager) ResolvePermission(id string, allow bool) (PermissionRequest,
 		TS:     time.Now().UnixMilli(),
 	})
 	return entry.req, nil
+}
+
+// RequestCommandApproval 将宿主 shell_exec 命中 ask 策略的命令接入本机 App 实时审批横幅。
+func (mgr *Manager) RequestCommandApproval(ctx context.Context, command, cwd, rule string) (bool, string) {
+	if !mgr.hasHUDSubscribers() {
+		return false, "no_desktop_subscriber"
+	}
+	now := time.Now()
+	timeout := mgr.approvals.timeout
+	if timeout <= 0 {
+		timeout = defaultApprovalTimeout
+	}
+	title := "宿主命令审批：" + clipText(strings.TrimSpace(command), 160)
+	if cwd != "" {
+		title += " (" + cwd + ")"
+	}
+	reqID := "perm_cmd_" + randomRunID()[4:]
+	req := PermissionRequest{
+		ID:        reqID,
+		Agent:     "shell",
+		Title:     title,
+		CreatedAt: now,
+		ExpiresAt: now.Add(timeout),
+	}
+	entry := &pendingApproval{
+		req:        req,
+		decisionCh: make(chan bool, 1),
+	}
+	mgr.approvals.mu.Lock()
+	mgr.approvals.pending[reqID] = entry
+	mgr.approvals.mu.Unlock()
+
+	mgr.broadcast(HUDUpdate{
+		Type:  "permission_request",
+		Agent: "shell",
+		Kind:  reqID,
+		Text:  title,
+		TS:    now.UnixMilli(),
+	})
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case allowed := <-entry.decisionCh:
+		if allowed {
+			return true, "approved"
+		}
+		return false, "rejected"
+	case <-timer.C:
+		mgr.approvals.mu.Lock()
+		delete(mgr.approvals.pending, reqID)
+		mgr.approvals.mu.Unlock()
+		return false, "timed_out"
+	case <-ctx.Done():
+		mgr.approvals.mu.Lock()
+		delete(mgr.approvals.pending, reqID)
+		mgr.approvals.mu.Unlock()
+		return false, "cancelled"
+	}
 }

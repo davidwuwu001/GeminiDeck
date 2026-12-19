@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     @Published var envTools: [EnvToolStatus] = []
     @Published var agentConfigs: [AgentProviderConfig] = []
     @Published var agentTestResults: [String: AgentTestResult] = [:]
+    @Published var policyPayload: PolicyControlPayload?
+    @Published var policyTestResult: PolicyTestResult?
     @Published var selectedSection = "overview"
     @Published var selectedRunID: String?
     @Published var showingComposer = false

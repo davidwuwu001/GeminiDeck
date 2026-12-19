@@ -178,6 +178,7 @@ func cmdServe(args []string) {
 	defer agentMgr.Close()
 	wsSvc := workspace.NewService(cfg)
 	shRunner := shell.NewRunner(cfg)
+	shRunner.SetApprover(agentMgr.RequestCommandApproval)
 	brSvc := verify.NewBrowserService(cfg)
 	dtSvc := verify.NewDesktopService(cfg)
 	defer dtSvc.Close()
@@ -185,6 +186,7 @@ func cmdServe(args []string) {
 
 	mcpSrv := mcp.NewServer(cfg, authSrv, agentMgr, wsSvc, shRunner, brSvc, dtSvc, skSvc)
 	hudHandler := hud.NewHandler(authSrv, agentMgr, strings.HasPrefix(cfg.PublicOrigin, "https://"))
+	hudHandler.SetShellRunner(shRunner)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

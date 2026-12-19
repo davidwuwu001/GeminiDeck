@@ -10,6 +10,7 @@ import (
 
 	"github.com/david0077/agentmesh/internal/config"
 	"github.com/david0077/agentmesh/internal/oauth"
+	"github.com/david0077/agentmesh/internal/shell"
 )
 
 func (h *Handler) requireLocalDesktop(w http.ResponseWriter, r *http.Request) bool {
@@ -382,6 +383,66 @@ func (h *Handler) handleConnectionToolsUpdate(w http.ResponseWriter, r *http.Req
 		return
 	}
 	h.handleConnectionGet(w, r)
+}
+
+func (h *Handler) handlePolicyGet(w http.ResponseWriter, r *http.Request) {
+	if !h.requireLocalDesktop(w, r) {
+		return
+	}
+	if h.sh == nil {
+		http.Error(w, "shell runner unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"policy":          h.sh.PolicySnapshot(),
+		"presets_catalog": shell.PresetsCatalog(),
+		"audit_logs":      h.sh.AuditLogs(50),
+	})
+}
+
+func (h *Handler) handlePolicyUpdate(w http.ResponseWriter, r *http.Request) {
+	if !h.requireLocalDesktop(w, r) {
+		return
+	}
+	if h.sh == nil {
+		http.Error(w, "shell runner unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var req config.HostPolicyConfig
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	if _, err := h.sh.UpdatePolicy(req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	h.handlePolicyGet(w, r)
+}
+
+func (h *Handler) handlePolicyTest(w http.ResponseWriter, r *http.Request) {
+	if !h.requireLocalDesktop(w, r) {
+		return
+	}
+	if h.sh == nil {
+		http.Error(w, "shell runner unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var req struct {
+		Command string `json:"command"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	decision, rule := h.sh.EvaluatePolicy(req.Command)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"command":  req.Command,
+		"decision": decision,
+		"rule":     rule,
+	})
 }
 
 func nonNilStrings(in []string) []string {

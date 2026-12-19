@@ -67,6 +67,8 @@ type Runner struct {
 	sshCtrlDir string
 	mu         sync.Mutex
 	jobs       map[string]*jobState
+	approver   CommandApprover
+	audits     []AuditEntry
 }
 
 func NewRunner(cfg *config.Config) *Runner {
@@ -106,8 +108,69 @@ func (r *Runner) startAndWait(ctx context.Context, req Request) (map[string]any,
 		return nil, errors.New("command is required")
 	}
 	if err := checkCommandSafety(req.Command); err != nil {
+		r.recordAudit(AuditEntry{
+			Source:   "shell_exec",
+			Command:  req.Command,
+			Cwd:      req.Cwd,
+			Decision: "deny",
+			Rule:     "safety_guard",
+			Status:   "blocked",
+			ExitCode: -1,
+		})
 		return nil, err
 	}
+	decision, ruleName := r.EvaluatePolicy(req.Command)
+	switch decision {
+	case "deny":
+		r.recordAudit(AuditEntry{
+			Source:   "shell_exec",
+			Command:  req.Command,
+			Cwd:      req.Cwd,
+			Decision: "deny",
+			Rule:     ruleName,
+			Status:   "blocked",
+			ExitCode: -1,
+		})
+		return nil, fmt.Errorf("command blocked by host policy (%s)", ruleName)
+	case "ask":
+		r.mu.Lock()
+		approver := r.approver
+		r.mu.Unlock()
+		if approver == nil {
+			r.recordAudit(AuditEntry{
+				Source:   "shell_exec",
+				Command:  req.Command,
+				Cwd:      req.Cwd,
+				Decision: "ask",
+				Rule:     ruleName,
+				Status:   "approval_unavailable",
+				ExitCode: -1,
+			})
+			return nil, fmt.Errorf("command requires interactive approval (%s), open AgentMesh app to approve", ruleName)
+		}
+		allowed, reason := approver(ctx, req.Command, req.Cwd, ruleName)
+		if !allowed {
+			r.recordAudit(AuditEntry{
+				Source:   "shell_exec",
+				Command:  req.Command,
+				Cwd:      req.Cwd,
+				Decision: "ask",
+				Rule:     ruleName,
+				Status:   "denied:" + reason,
+				ExitCode: -1,
+			})
+			return nil, fmt.Errorf("command approval denied (%s: %s)", ruleName, reason)
+		}
+	}
+	r.recordAudit(AuditEntry{
+		Source:   "shell_exec",
+		Command:  req.Command,
+		Cwd:      req.Cwd,
+		Decision: decision,
+		Rule:     ruleName,
+		Status:   "executed",
+		ExitCode: 0,
+	})
 	timeoutSecs := req.TimeoutSecs
 	if timeoutSecs <= 0 {
 		timeoutSecs = defaultTimeoutSecs

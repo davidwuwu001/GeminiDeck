@@ -9,16 +9,22 @@ import (
 
 	"github.com/david0077/agentmesh/internal/agent"
 	"github.com/david0077/agentmesh/internal/oauth"
+	"github.com/david0077/agentmesh/internal/shell"
 )
 
 type Handler struct {
 	auth   *oauth.Server
 	mgr    *agent.Manager
+	sh     *shell.Runner
 	secure bool
 }
 
 func NewHandler(auth *oauth.Server, mgr *agent.Manager, secure bool) *Handler {
 	return &Handler{auth: auth, mgr: mgr, secure: secure}
+}
+
+func (h *Handler) SetShellRunner(sh *shell.Runner) {
+	h.sh = sh
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
@@ -45,6 +51,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /hud/api/connection/oauth/redirect-uri", h.handleOAuthRedirectAdd)
 	mux.HandleFunc("DELETE /hud/api/connection/oauth/redirect-uri", h.handleOAuthRedirectDelete)
 	mux.HandleFunc("POST /hud/api/connection/tools", h.handleConnectionToolsUpdate)
+	mux.HandleFunc("GET /hud/api/permissions/policy", h.handlePolicyGet)
+	mux.HandleFunc("POST /hud/api/permissions/policy", h.handlePolicyUpdate)
+	mux.HandleFunc("POST /hud/api/permissions/test", h.handlePolicyTest)
 	mux.HandleFunc("GET /hud/events", h.handleSSE)
 }
 

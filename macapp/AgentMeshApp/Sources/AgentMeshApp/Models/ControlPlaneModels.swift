@@ -190,3 +190,72 @@ enum TunnelMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 }
+
+// MARK: - 宿主命令 3 级权限中心模型
+
+struct CommandRuleItem: Identifiable, Codable, Equatable {
+    var id: String
+    var name: String
+    var pattern: String
+    var action: String
+    var enabled: Bool
+    var projectOnly: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, pattern, action, enabled
+        case projectOnly = "project_only"
+    }
+}
+
+struct HostPolicyConfigModel: Codable, Equatable {
+    var defaultAction: String
+    var presets: [String]
+    var rules: [CommandRuleItem]
+
+    enum CodingKeys: String, CodingKey {
+        case defaultAction = "default_action"
+        case presets, rules
+    }
+}
+
+struct PresetDescriptorModel: Identifiable, Decodable, Equatable {
+    let id: String
+    let name: String
+    let description: String
+    let patterns: [String]
+}
+
+struct AuditLogEntryModel: Identifiable, Decodable, Equatable {
+    let id: String
+    let timestamp: String
+    let source: String
+    let command: String
+    let cwd: String?
+    let decision: String
+    let rule: String
+    let status: String
+    let exitCode: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, timestamp, source, command, cwd, decision, rule, status
+        case exitCode = "exit_code"
+    }
+}
+
+struct PolicyControlPayload: Decodable, Equatable {
+    let policy: HostPolicyConfigModel
+    let presetsCatalog: [PresetDescriptorModel]
+    let auditLogs: [AuditLogEntryModel]
+
+    enum CodingKeys: String, CodingKey {
+        case policy
+        case presetsCatalog = "presets_catalog"
+        case auditLogs = "audit_logs"
+    }
+}
+
+struct PolicyTestResult: Decodable, Equatable {
+    let command: String
+    let decision: String
+    let rule: String
+}
