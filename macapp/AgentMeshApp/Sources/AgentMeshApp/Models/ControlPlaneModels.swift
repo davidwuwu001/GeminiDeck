@@ -218,6 +218,19 @@ struct HostPolicyConfigModel: Codable, Equatable {
         case defaultAction = "default_action"
         case presets, rules
     }
+
+    init(defaultAction: String, presets: [String], rules: [CommandRuleItem]) {
+        self.defaultAction = defaultAction
+        self.presets = presets
+        self.rules = rules
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        defaultAction = try c.decodeIfPresent(String.self, forKey: .defaultAction) ?? "allow"
+        presets = try c.decodeIfPresent([String].self, forKey: .presets) ?? []
+        rules = try c.decodeIfPresent([CommandRuleItem].self, forKey: .rules) ?? []
+    }
 }
 
 struct PresetDescriptorModel: Identifiable, Decodable, Equatable {
@@ -253,6 +266,13 @@ struct PolicyControlPayload: Decodable, Equatable {
         case policy
         case presetsCatalog = "presets_catalog"
         case auditLogs = "audit_logs"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        policy = try c.decode(HostPolicyConfigModel.self, forKey: .policy)
+        presetsCatalog = try c.decodeIfPresent([PresetDescriptorModel].self, forKey: .presetsCatalog) ?? []
+        auditLogs = try c.decodeIfPresent([AuditLogEntryModel].self, forKey: .auditLogs) ?? []
     }
 }
 

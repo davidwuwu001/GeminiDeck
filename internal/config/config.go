@@ -69,9 +69,9 @@ type CommandRule struct {
 }
 
 type HostPolicyConfig struct {
-	DefaultAction string        `json:"default_action,omitempty"`
-	Presets       []string      `json:"presets,omitempty"`
-	Rules         []CommandRule `json:"rules,omitempty"`
+	DefaultAction string        `json:"default_action"`
+	Presets       []string      `json:"presets"`
+	Rules         []CommandRule `json:"rules"`
 }
 
 type Config struct {

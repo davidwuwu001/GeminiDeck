@@ -393,10 +393,14 @@ extension AppModel {
     func loadHostPolicy() async {
         do {
             let (data, response) = try await session.data(from: baseURL.appending(path: "/hud/api/permissions/policy"))
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return }
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200 else {
+                errorMessage = apiErrorText(data, fallback: "加载权限策略失败（HTTP \(code)）")
+                return
+            }
             policyPayload = try JSONDecoder().decode(PolicyControlPayload.self, from: data)
         } catch {
-            // 后台加载静默处理
+            errorMessage = "解析权限策略失败：\(error.localizedDescription)"
         }
     }
 
