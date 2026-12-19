@@ -4,8 +4,8 @@ set -euo pipefail
 root="${0:A:h}"
 repo_root="${root:h}"
 build_dir="$root/AgentMeshApp/.build/release"
-app_dir="$root/AgentMesh.app"
-bundle_id="${AGENTMESH_BUNDLE_ID:-dev.agentmesh.app}"
+app_dir="$root/GeminiDeck.app"
+bundle_id="${AGENTMESH_BUNDLE_ID:-dev.geminideck.app}"
 app_version="${AGENTMESH_VERSION:-0.4.0}"
 if [[ -n "${AGENTMESH_APP_SIGN_IDENTITY:-}" ]]; then
     identity="$AGENTMESH_APP_SIGN_IDENTITY"
@@ -19,12 +19,12 @@ else
     fi
 fi
 
-if [[ ! -f "$root/assets/AppIcon.icns" ]]; then
+if [[ ! -f "$root/assets/AppIcon.icns" || "$root/make-app-icon.swift" -nt "$root/assets/AppIcon.icns" ]]; then
     swift "$root/make-app-icon.swift"
 fi
 
 swift build -c release --package-path "$root/AgentMeshApp" --product AgentMeshApp
-rm -rf "$app_dir"
+rm -rf "$app_dir" "$root/AgentMesh.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources" "$app_dir/Contents/Resources/zh-Hans.lproj"
 cp "$build_dir/AgentMeshApp" "$app_dir/Contents/MacOS/AgentMeshApp"
 cp "$root/assets/AppIcon.icns" "$app_dir/Contents/Resources/AppIcon.icns"
@@ -58,7 +58,7 @@ cat > "$app_dir/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>AgentMeshApp</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIdentifier</key><string>${bundle_id}</string>
-    <key>CFBundleName</key><string>AgentMesh</string>
+    <key>CFBundleName</key><string>GeminiDeck</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${app_version}</string>
     <key>CFBundleVersion</key><string>4</string>

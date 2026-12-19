@@ -1,6 +1,6 @@
 // 运行：swift macapp/make-app-icon.swift
-// 生成 macapp/assets/AppIcon-1024.png 与 macapp/assets/AppIcon.icns。
-// 所有绘制均为矢量重绘，保证小尺寸下线条与节点仍有足够视觉重量。
+// 生成 GeminiDeck 的 macapp/assets/AppIcon-1024.png 与 macapp/assets/AppIcon.icns。
+// 视觉元素：Gemini 经典蓝紫青渐变四芒星（双子伴星）+ 底部磨砂控制甲板（Deck）三代理指示灯。
 
 import AppKit
 import CoreGraphics
@@ -15,32 +15,13 @@ enum IconSpec {
     static let side = canvas - inset * 2
     static let radius = side * cornerRatio
 
-    static let cyan = (CGFloat(0.31), CGFloat(0.85), CGFloat(0.92))    // #4FD8EB
-    static let teal = (CGFloat(0.22), CGFloat(0.82), CGFloat(0.77))    // #39D0C4
-    static let amber = (CGFloat(1.0), CGFloat(0.71), CGFloat(0.33))    // #FFB454
+    // Gemini 标志性蓝-紫-青色板
+    static let geminiBlue = (CGFloat(0.29), CGFloat(0.55), CGFloat(1.00))    // #4A8CFF
+    static let geminiViolet = (CGFloat(0.61), CGFloat(0.45), CGFloat(1.00))  // #9B72FF
+    static let geminiCyan = (CGFloat(0.28), CGFloat(0.86), CGFloat(0.95))    // #47DBF2
+    static let deckEmerald = (CGFloat(0.24), CGFloat(0.84), CGFloat(0.64))   // #3DD6A3
+    static let deckAmber = (CGFloat(1.00), CGFloat(0.71), CGFloat(0.34))     // #FFB557
 
-    struct Node {
-        let point: CGPoint
-        let radius: CGFloat
-        let color: (CGFloat, CGFloat, CGFloat)
-        let brightness: CGFloat
-    }
-
-    // 节点以左下角为原点的局部坐标（边长 side）定义，构成抽象的「A」形星座。
-    static let nodes: [Node] = [
-        Node(point: CGPoint(x: 430, y: 610), radius: 80, color: amber, brightness: 1.0),   // 调度中枢
-        Node(point: CGPoint(x: 314, y: 385), radius: 56, color: cyan, brightness: 0.9),    // 横杆左
-        Node(point: CGPoint(x: 546, y: 385), radius: 56, color: teal, brightness: 0.9),    // 横杆右
-        Node(point: CGPoint(x: 205, y: 168), radius: 62, color: cyan, brightness: 0.95),   // 左脚
-        Node(point: CGPoint(x: 655, y: 168), radius: 62, color: teal, brightness: 0.95),   // 右脚
-        Node(point: CGPoint(x: 250, y: 555), radius: 36, color: cyan, brightness: 0.7),    // 卫星节点
-    ]
-
-    static let edges: [(Int, Int)] = [
-        (0, 1), (0, 2), (1, 2), (1, 3), (2, 4), (5, 0), (5, 1),
-    ]
-
-    static let edgeWidth: CGFloat = 26
     static let noiseSeed: UInt64 = 0x9E37_79B9_7F4A_7C15
 }
 
@@ -91,14 +72,13 @@ private struct XorShift {
     }
 }
 
-// 固定种子的轻噪点，让深色渐变不显得“塑料”，同时保证脚本可复跑得到相同产物。
 private func noiseImage() -> CGImage {
     let size = 256
     var generator = XorShift(state: IconSpec.noiseSeed)
     var pixels = [UInt8](repeating: 0, count: size * size * 4)
     for index in 0..<(size * size) {
         let value = UInt8(generator.next() % 256)
-        let alpha = UInt8(generator.next() % 20)
+        let alpha = UInt8(generator.next() % 18)
         pixels[index * 4] = UInt8(Int(value) * Int(alpha) / 255)
         pixels[index * 4 + 1] = pixels[index * 4]
         pixels[index * 4 + 2] = pixels[index * 4]
@@ -116,207 +96,254 @@ private func noiseImage() -> CGImage {
     return context.makeImage()!
 }
 
-private func drawNode(_ context: CGContext, node: IconSpec.Node, scale: CGFloat, glow enabled: Bool) {
-    let center = localToCanvas(node.point)
-    let radius = node.radius
-    let color = node.color
+/// 生成经典 Gemini 四芒星矢量路径（平滑内凹贝塞尔曲线）
+private func sparklePath(center: CGPoint, radius r: CGFloat, waist: CGFloat = 0.20) -> CGPath {
+    let p = CGMutablePath()
+    let top = CGPoint(x: center.x, y: center.y + r)
+    let right = CGPoint(x: center.x + r, y: center.y)
+    let bottom = CGPoint(x: center.x, y: center.y - r)
+    let left = CGPoint(x: center.x - r, y: center.y)
 
-    // 柔和外发光（外层已裁剪到 squircle，发光不会溢出到透明边距）
-    if enabled {
-        let glowRadius = radius * 2.8
+    let k = r * waist
+    p.move(to: top)
+    p.addCurve(
+        to: right,
+        control1: CGPoint(x: center.x + k * 0.42, y: center.y + k * 1.45),
+        control2: CGPoint(x: center.x + k * 1.45, y: center.y + k * 0.42)
+    )
+    p.addCurve(
+        to: bottom,
+        control1: CGPoint(x: center.x + k * 1.45, y: center.y - k * 0.42),
+        control2: CGPoint(x: center.x + k * 0.42, y: center.y - k * 1.45)
+    )
+    p.addCurve(
+        to: left,
+        control1: CGPoint(x: center.x - k * 0.42, y: center.y - k * 1.45),
+        control2: CGPoint(x: center.x - k * 1.45, y: center.y - k * 0.42)
+    )
+    p.addCurve(
+        to: top,
+        control1: CGPoint(x: center.x - k * 1.45, y: center.y + k * 0.42),
+        control2: CGPoint(x: center.x - k * 0.42, y: center.y + k * 1.45)
+    )
+    p.closeSubpath()
+    return p
+}
+
+private func drawGlowDot(_ context: CGContext, center: CGPoint, radius: CGFloat, color: (CGFloat, CGFloat, CGFloat), glow: Bool) {
+    if glow {
+        let gR = radius * 2.5
         context.saveGState()
-        context.addEllipse(in: CGRect(x: center.x - glowRadius, y: center.y - glowRadius, width: glowRadius * 2, height: glowRadius * 2))
-        context.clip()
-        let glow = CGGradient(
+        let grad = CGGradient(
             colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-            colors: [rgba(color, 0.55 * node.brightness), rgba(color, 0.0)] as CFArray,
+            colors: [rgba(color, 0.55), rgba(color, 0.0)] as CFArray,
             locations: [0, 1]
         )!
-        context.drawRadialGradient(
-            glow,
-            startCenter: center,
-            startRadius: radius * 0.4,
-            endCenter: center,
-            endRadius: glowRadius,
-            options: []
-        )
+        context.drawRadialGradient(grad, startCenter: center, startRadius: 0, endCenter: center, endRadius: gR, options: [])
         context.restoreGState()
     }
-
-    // 节点本体：中心提亮，边缘落回主色
-    let body = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-    let bodyGradient = CGGradient(
+    let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+    let fill = CGGradient(
         colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-        colors: [
-            rgba(mixed(color, (1, 1, 1), 0.55), 1),
-            rgba(color, 1),
-            rgba(mixed(color, (0.05, 0.08, 0.16), 0.25), 1),
-        ] as CFArray,
-        locations: [0, 0.62, 1]
+        colors: [rgba(mixed(color, (1, 1, 1), 0.5), 1), rgba(color, 1)] as CFArray,
+        locations: [0, 1]
     )!
     context.saveGState()
-    context.addEllipse(in: body)
+    context.addEllipse(in: rect)
     context.clip()
     context.drawRadialGradient(
-        bodyGradient,
-        startCenter: CGPoint(x: center.x - radius * 0.3, y: center.y + radius * 0.3),
+        fill,
+        startCenter: CGPoint(x: center.x - radius * 0.25, y: center.y + radius * 0.25),
         startRadius: 0,
         endCenter: center,
-        endRadius: radius * 1.15,
+        endRadius: radius * 1.1,
         options: []
     )
-    context.restoreGState()
-
-    // 高光
-    let highlight = CGRect(
-        x: center.x - radius * 0.38,
-        y: center.y + radius * 0.12,
-        width: radius * 0.56,
-        height: radius * 0.36
-    )
-    context.saveGState()
-    context.addEllipse(in: body)
-    context.clip()
-    context.addEllipse(in: highlight)
-    context.setFillColor(rgba((1, 1, 1), 0.28))
-    context.fillPath()
     context.restoreGState()
 }
 
 func drawIcon(into context: CGContext, size: Int) {
     let scale = CGFloat(size) / IconSpec.canvas
-    // 小尺寸关闭发光并加粗结构，避免缩放后线条和节点糊成一团
     let renderGlow = size >= 128
-    let edgeWidth = renderGlow ? IconSpec.edgeWidth : IconSpec.edgeWidth * 1.35
+
     context.saveGState()
     context.scaleBy(x: scale, y: scale)
 
     let path = squirclePath()
-
-    // 深空渐变背景
     context.saveGState()
     context.addPath(path)
     context.clip()
-    let background = CGGradient(
+
+    // 1. 深空靛蓝背景渐变
+    let bg = CGGradient(
         colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
         colors: [
-            CGColor(red: 0.063, green: 0.102, blue: 0.188, alpha: 1),   // #101A30
-            CGColor(red: 0.039, green: 0.059, blue: 0.118, alpha: 1),   // #0A0F1E
+            CGColor(red: 0.075, green: 0.105, blue: 0.220, alpha: 1), // #131B38
+            CGColor(red: 0.043, green: 0.055, blue: 0.125, alpha: 1), // #0B0E20
         ] as CFArray,
         locations: [0, 1]
     )!
     context.drawLinearGradient(
-        background,
+        bg,
         start: CGPoint(x: IconSpec.inset, y: IconSpec.inset + IconSpec.side),
         end: CGPoint(x: IconSpec.inset + IconSpec.side, y: IconSpec.inset),
         options: []
     )
 
-    // 以调度中枢为中心的径向光晕（强度克制，避免盖过网格）
-    let haloCenter = localToCanvas(IconSpec.nodes[0].point)
-    let halo = CGGradient(
+    // 2. Gemini 星芒背后的蓝紫极光光晕
+    let mainStarCenter = localToCanvas(CGPoint(x: IconSpec.side * 0.47, y: IconSpec.side * 0.59))
+    let aurora = CGGradient(
         colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
         colors: [
-            rgba(IconSpec.cyan, 0.13),
-            rgba(IconSpec.teal, 0.05),
-            rgba(IconSpec.teal, 0.0),
+            rgba(IconSpec.geminiViolet, 0.26),
+            rgba(IconSpec.geminiBlue, 0.14),
+            rgba(IconSpec.geminiCyan, 0.0),
         ] as CFArray,
-        locations: [0, 0.5, 1]
+        locations: [0, 0.48, 1]
     )!
     context.drawRadialGradient(
-        halo,
-        startCenter: haloCenter,
-        startRadius: 0,
-        endCenter: haloCenter,
-        endRadius: IconSpec.side * 0.85,
+        aurora,
+        startCenter: mainStarCenter,
+        startRadius: 10,
+        endCenter: mainStarCenter,
+        endRadius: IconSpec.side * 0.65,
         options: []
     )
 
-    // 顶部柔光
+    // 3. 轻噪点与顶部柔和反光
+    context.draw(noiseImage(), in: CGRect(x: 0, y: 0, width: IconSpec.canvas, height: IconSpec.canvas))
     let topLight = CGGradient(
         colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-        colors: [rgba((1, 1, 1), 0.07), rgba((1, 1, 1), 0.0)] as CFArray,
+        colors: [rgba((1, 1, 1), 0.09), rgba((1, 1, 1), 0.0)] as CFArray,
         locations: [0, 1]
     )!
     context.drawLinearGradient(
         topLight,
         start: CGPoint(x: 0, y: IconSpec.inset + IconSpec.side),
-        end: CGPoint(x: 0, y: IconSpec.inset + IconSpec.side * 0.45),
+        end: CGPoint(x: 0, y: IconSpec.inset + IconSpec.side * 0.48),
         options: []
     )
 
-    // 轻噪点
-    let noise = noiseImage()
-    context.draw(noise, in: CGRect(x: 0, y: 0, width: IconSpec.canvas, height: IconSpec.canvas))
+    // 4. 主 Gemini 四芒星（蓝 → 紫 → 青渐变 + 柔光外晕）
+    let mainRadius: CGFloat = 248
+    let starPath = sparklePath(center: mainStarCenter, radius: mainRadius, waist: 0.22)
+    if renderGlow {
+        context.saveGState()
+        context.setShadow(offset: .zero, blur: 54 * scale, color: rgba(IconSpec.geminiBlue, 0.58))
+        context.addPath(starPath)
+        context.setFillColor(rgba(IconSpec.geminiBlue, 0.35))
+        context.fillPath()
+        context.restoreGState()
+    }
 
-    // 内描边：顶部亮、底部暗，增加体积感
+    context.saveGState()
+    context.addPath(starPath)
+    context.clip()
+    let starGrad = CGGradient(
+        colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+        colors: [
+            rgba(IconSpec.geminiCyan, 1.0),
+            rgba(IconSpec.geminiBlue, 1.0),
+            rgba(IconSpec.geminiViolet, 1.0),
+        ] as CFArray,
+        locations: [0, 0.52, 1]
+    )!
+    context.drawLinearGradient(
+        starGrad,
+        start: CGPoint(x: mainStarCenter.x - mainRadius * 0.7, y: mainStarCenter.y + mainRadius * 0.8),
+        end: CGPoint(x: mainStarCenter.x + mainRadius * 0.7, y: mainStarCenter.y - mainRadius * 0.8),
+        options: []
+    )
+    // 中心星核高光
+    let coreGlow = CGGradient(
+        colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+        colors: [rgba((1, 1, 1), 0.72), rgba((1, 1, 1), 0.0)] as CFArray,
+        locations: [0, 1]
+    )!
+    context.drawRadialGradient(
+        coreGlow,
+        startCenter: mainStarCenter,
+        startRadius: 0,
+        endCenter: mainStarCenter,
+        endRadius: mainRadius * 0.48,
+        options: []
+    )
+    context.restoreGState()
+
+    // 5. 双子伴星（右上小四芒星，呼应 Gemini 双子座意象）
+    let twinCenter = localToCanvas(CGPoint(x: IconSpec.side * 0.74, y: IconSpec.side * 0.76))
+    let twinRadius: CGFloat = 78
+    let twinPath = sparklePath(center: twinCenter, radius: twinRadius, waist: 0.24)
+    context.saveGState()
+    if renderGlow {
+        context.setShadow(offset: .zero, blur: 24 * scale, color: rgba(IconSpec.geminiCyan, 0.65))
+    }
+    context.addPath(twinPath)
+    context.clip()
+    let twinGrad = CGGradient(
+        colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+        colors: [rgba((1, 1, 1), 0.95), rgba(IconSpec.geminiCyan, 0.95)] as CFArray,
+        locations: [0, 1]
+    )!
+    context.drawLinearGradient(
+        twinGrad,
+        start: CGPoint(x: twinCenter.x, y: twinCenter.y + twinRadius),
+        end: CGPoint(x: twinCenter.x, y: twinCenter.y - twinRadius),
+        options: []
+    )
+    context.restoreGState()
+
+    // 6. 底部控制甲板（Deck Dock 玻璃胶囊 + 3 个发光代理节点）
+    let deckW: CGFloat = 560
+    let deckH: CGFloat = 136
+    let deckOrigin = localToCanvas(CGPoint(x: (IconSpec.side - deckW) / 2, y: 112))
+    let deckRect = CGRect(x: deckOrigin.x, y: deckOrigin.y, width: deckW, height: deckH)
+    let deckPath = CGPath(roundedRect: deckRect, cornerWidth: 50, cornerHeight: 50, transform: nil)
+
+    context.saveGState()
+    context.addPath(deckPath)
+    context.clip()
+    let deckFill = CGGradient(
+        colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+        colors: [
+            CGColor(red: 0.16, green: 0.21, blue: 0.36, alpha: 0.82),
+            CGColor(red: 0.08, green: 0.11, blue: 0.22, alpha: 0.90),
+        ] as CFArray,
+        locations: [0, 1]
+    )!
+    context.drawLinearGradient(
+        deckFill,
+        start: CGPoint(x: deckRect.midX, y: deckRect.maxY),
+        end: CGPoint(x: deckRect.midX, y: deckRect.minY),
+        options: []
+    )
+    context.restoreGState()
+
+    // Deck 玻璃高光描边
+    context.addPath(deckPath)
+    context.setStrokeColor(rgba((1, 1, 1), 0.22))
+    context.setLineWidth(4)
+    context.strokePath()
+
+    // 3 颗代理状态灯（Codex 青 / Claude 琥珀 / 本机控制面 翡翠绿）
+    let dotY = deckRect.midY
+    let dotR: CGFloat = renderGlow ? 28 : 34
+    let dots: [(CGFloat, (CGFloat, CGFloat, CGFloat))] = [
+        (deckRect.midX - 150, IconSpec.geminiCyan),
+        (deckRect.midX, IconSpec.deckAmber),
+        (deckRect.midX + 150, IconSpec.deckEmerald),
+    ]
+    for (x, color) in dots {
+        drawGlowDot(context, center: CGPoint(x: x, y: dotY), radius: dotR, color: color, glow: renderGlow)
+    }
+
+    // 7. 外框内描边
     context.addPath(path)
-    context.setStrokeColor(rgba((1, 1, 1), 0.12))
+    context.setStrokeColor(rgba((1, 1, 1), 0.14))
     context.setLineWidth(3)
     context.strokePath()
 
     context.restoreGState()
-
-    // 连线：先铺一层宽而淡的光晕，再画半透明主线
-    let edgeColor = mixed(IconSpec.cyan, IconSpec.teal, 0.5)
-    context.saveGState()
-    context.setLineCap(.round)
-    context.setLineJoin(.round)
-    context.addPath(path)
-    context.clip()
-
-    func strokeEdges(width: CGFloat, alpha: CGFloat, shadowBlur: CGFloat, shadowAlpha: CGFloat) {
-        context.saveGState()
-        context.setShadow(offset: .zero, blur: shadowBlur * scale, color: rgba(edgeColor, shadowAlpha))
-        context.setStrokeColor(rgba(edgeColor, alpha))
-        context.setLineWidth(width)
-        for (from, to) in IconSpec.edges {
-            let start = localToCanvas(IconSpec.nodes[from].point)
-            let end = localToCanvas(IconSpec.nodes[to].point)
-            context.move(to: start)
-            context.addLine(to: end)
-        }
-        context.strokePath()
-        context.restoreGState()
-    }
-
-    if renderGlow {
-        strokeEdges(width: IconSpec.edgeWidth * 2.6, alpha: 0.10, shadowBlur: 48, shadowAlpha: 0.0)
-    }
-    strokeEdges(width: edgeWidth, alpha: renderGlow ? 0.78 : 0.95, shadowBlur: 36, shadowAlpha: renderGlow ? 0.55 : 0.0)
-    context.restoreGState()
-
-    // 中枢节点外环
-    let hub = IconSpec.nodes[0]
-    let hubCenter = localToCanvas(hub.point)
-    context.saveGState()
-    context.addPath(path)
-    context.clip()
-    if renderGlow {
-        context.setStrokeColor(rgba(IconSpec.amber, 0.35))
-        context.setLineWidth(7)
-    } else {
-        context.setStrokeColor(rgba(IconSpec.amber, 0.55))
-        context.setLineWidth(14)
-    }
-    context.addEllipse(in: CGRect(
-        x: hubCenter.x - hub.radius - 22,
-        y: hubCenter.y - hub.radius - 22,
-        width: (hub.radius + 22) * 2,
-        height: (hub.radius + 22) * 2
-    ))
-    context.strokePath()
-    context.restoreGState()
-
-    // 卫星节点先画，再画主要节点，保证前景层次；发光裁剪到 squircle 内
-    context.saveGState()
-    context.addPath(path)
-    context.clip()
-    for index in [5, 3, 4, 1, 2, 0] {
-        drawNode(context, node: IconSpec.nodes[index], scale: scale, glow: renderGlow)
-    }
-    context.restoreGState()
-
     context.restoreGState()
 }
 

@@ -44,7 +44,7 @@ go run ./cmd/agentmesh init
 make all
 ```
 
-也可以直接双击打开编译生成的 `macapp/AgentMesh.app`（显示名称 **GeminiDeck**），它已内嵌后端二进制并支持在界面内完成向导配对。
+也可以直接双击打开编译生成的 `macapp/GeminiDeck.app`，它已内嵌后端二进制并支持在界面内完成向导配对。
 
 ### 2. 接入 Gemini Mac App「本地 MCP」（推荐）
 
