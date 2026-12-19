@@ -400,9 +400,10 @@ func (h *Handler) handlePolicyGet(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"policy":          h.sh.PolicySnapshot(),
-		"presets_catalog": shell.PresetsCatalog(),
-		"audit_logs":      h.sh.AuditLogs(50),
+		"policy":           h.sh.PolicySnapshot(),
+		"presets_catalog":  shell.PresetsCatalog(),
+		"redlines_catalog": shell.RedlinesCatalog(),
+		"audit_logs":       h.sh.AuditLogs(50),
 	})
 }
 

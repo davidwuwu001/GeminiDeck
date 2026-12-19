@@ -53,9 +53,39 @@ struct PermissionsView: View {
                         .pickerStyle(.segmented)
                         .onChange(of: defaultAction) { _, _ in dirty = true }
 
-                        Text("说明：毁灭性删盘、读取敏感凭据、强推主分支等红线操作由底层安全护栏永久拦截，不受任何白名单覆盖。")
+                        Text("说明：以下 5 条底层硬红线由代码安全护栏永久拦截，不受任何白名单或默认策略覆盖。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+
+                        if let redlines = payload?.redlinesCatalog, !redlines.isEmpty {
+                            DisclosureGroup("查看 5 条底层硬红线（永久拦截 · 只读）") {
+                                VStack(spacing: 6) {
+                                    ForEach(redlines) { item in
+                                        HStack(alignment: .top, spacing: 10) {
+                                            Text("永久拦截")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(.red)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2)
+                                                .background(Color.red.opacity(0.15))
+                                                .clipShape(Capsule())
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(item.title).font(.caption.weight(.semibold))
+                                                Text(item.description).font(.caption2).foregroundStyle(.secondary)
+                                                Text(item.examples).font(.caption2.monospaced()).foregroundStyle(.tertiary)
+                                            }
+                                            Spacer(minLength: 0)
+                                        }
+                                        .padding(8)
+                                        .background(Color.white.opacity(0.03))
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    }
+                                }
+                                .padding(.top, 6)
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        }
                     }
                     .padding(18)
                     .background(Color.cardBackground)

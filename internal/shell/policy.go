@@ -77,6 +77,30 @@ var builtinPresets = []PresetDescriptor{
 		Description: "允许使用 open 启动 .app 或查看目录",
 		Patterns:    []string{"open *.app*", "open ./macapp/*"},
 	},
+	{
+		ID:          "shell_readonly",
+		Name:        "基础只读 Shell",
+		Description: "允许常用目录查看、文本检索与进程状态命令",
+		Patterns:    []string{"ls*", "pwd", "echo *", "cat *", "head *", "tail *", "find *", "rg *", "grep *", "wc *", "ps *", "lsof *", "which *"},
+	},
+	{
+		ID:          "git_ops",
+		Name:        "Git 日常操作",
+		Description: "允许 status / diff / log / add / commit / push 等（强推主分支仍受硬红线拦截）",
+		Patterns:    []string{"git status*", "git diff*", "git log*", "git branch*", "git checkout *", "git switch *", "git add *", "git commit *", "git stash*", "git pull*", "git fetch*", "git push*"},
+	},
+	{
+		ID:          "http_curl",
+		Name:        "Curl / HTTP 调试",
+		Description: "允许使用 curl / wget 调试本地接口与网络请求",
+		Patterns:    []string{"curl *", "wget *"},
+	},
+	{
+		ID:          "script_exec",
+		Name:        "Python / Shell 脚本",
+		Description: "允许执行 python3 / bash / zsh / sh 脚本命令（能力范围较广，建议按需开启）",
+		Patterns:    []string{"python3 *", "python *", "bash *", "zsh *", "sh *"},
+	},
 }
 
 // PresetsCatalog 返回内置场景预设列表副本。

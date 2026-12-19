@@ -257,14 +257,23 @@ struct AuditLogEntryModel: Identifiable, Decodable, Equatable {
     }
 }
 
+struct RedlineDescriptorModel: Identifiable, Decodable, Equatable {
+    let id: String
+    let title: String
+    let description: String
+    let examples: String
+}
+
 struct PolicyControlPayload: Decodable, Equatable {
     let policy: HostPolicyConfigModel
     let presetsCatalog: [PresetDescriptorModel]
+    let redlinesCatalog: [RedlineDescriptorModel]
     let auditLogs: [AuditLogEntryModel]
 
     enum CodingKeys: String, CodingKey {
         case policy
         case presetsCatalog = "presets_catalog"
+        case redlinesCatalog = "redlines_catalog"
         case auditLogs = "audit_logs"
     }
 
@@ -272,6 +281,7 @@ struct PolicyControlPayload: Decodable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         policy = try c.decode(HostPolicyConfigModel.self, forKey: .policy)
         presetsCatalog = try c.decodeIfPresent([PresetDescriptorModel].self, forKey: .presetsCatalog) ?? []
+        redlinesCatalog = try c.decodeIfPresent([RedlineDescriptorModel].self, forKey: .redlinesCatalog) ?? []
         auditLogs = try c.decodeIfPresent([AuditLogEntryModel].self, forKey: .auditLogs) ?? []
     }
 }
