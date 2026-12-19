@@ -7,7 +7,7 @@ struct AgentMeshApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
-        WindowGroup("AgentMesh", id: "main") {
+        WindowGroup("GeminiDeck", id: "main") {
             ContentView()
                 .environmentObject(model)
                 .frame(minWidth: 1060, minHeight: 720)
@@ -122,8 +122,8 @@ struct Sidebar: View {
             HStack(spacing: 12) {
                 BrandMark(size: 38)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("AgentMesh").font(.system(size: 17, weight: .semibold, design: .rounded))
-                    Text("Mac control plane").font(.caption).foregroundStyle(.secondary)
+                    Text("GeminiDeck").font(.system(size: 17, weight: .semibold, design: .rounded))
+                    Text("Control plane for Gemini").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(.bottom, 34)

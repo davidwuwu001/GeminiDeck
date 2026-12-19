@@ -170,7 +170,7 @@ struct MenuBarStatusView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("AgentMesh").font(.headline)
+                Text("GeminiDeck").font(.headline)
                 Spacer()
                 Text(model.connectionState == .connected ? "在线" : "未连接")
                     .font(.caption)

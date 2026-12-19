@@ -1,90 +1,75 @@
-# Gemini ↔ Mac MCP 工作台
+# GeminiDeck
 
-本目录管理两套可并行的本机 MCP 服务，供 **Google Gemini（网页 / Mac App / 手机 App）** 连接用户的本机 macOS：
+**Local & Cloud Multi-Agent Control Plane for Google Gemini on macOS.**
 
-- **AgentMesh（主用）**：`https://agent.omji.top/mcp`，本机 `127.0.0.1:57100`。Go 单二进制、9 个紧凑工具、共享手动 OAuth 客户端、两账号完整授权。
-- **WebCodex Desktop（保留退路 / A/B 基线）**：`https://webcodex.omji.top/mcp`，保留原有 19 项权限、项目、Skills、浏览器扩展与其他工具，不随 AgentMesh 改造而删除。
-- **AgentMesh macOS App（本机控制台 v3）**：`macapp/AgentMesh.app`，连接本机 `127.0.0.1:57100`，提供状态总览、任务派发、运行队列、项目与诊断、菜单栏常驻、Keychain 口令持久化、系统通知、实时权限审批横幅与 Worktree 一键预检/合并/清理；正式图标由 `macapp/make-app-icon.swift` 生成（节点网格「A」形）。
+GeminiDeck（底层引擎 `agentmesh`）把 **Google Gemini（Mac App / 网页版 / 手机 App）** 变成真正能驾驭本机 Mac 的多代理编程工作台：一边通过 **本地 MCP（`stdio`）** 零隧道、零 OAuth、毫秒级直连本机，一边通过 **Cloud MCP（Streamable HTTP + OAuth 2.0）** 随时在网页和手机上远程调度——两条通路共享同一个守护进程、热代理池、运行队列 HUD 与 3 级命令权限中心。
 
-> **安全原则**：仅在本仓库保存脱敏模板、路径索引与体检脚本。PAT、OAuth Client Secret、Cloudflare Token、SSH 私钥与运行令牌都保存在本机 `0600` 文件中，禁止写入仓库或输出到终端。
+## 核心能力
 
-## 当前链路
+- **双通道统一架构（Local MCP + Cloud MCP）**
+  - **Gemini Mac App「本地 MCP」**：薄 `stdio` 桥接器（`agentmesh stdio`）直连本机共享守护进程，实时透传 SSE `notifications/progress`，零 Tunnel、零 OAuth、10ms 级响应。
+  - **跨端「Cloud MCP」**：支持 Streamable HTTP + PKCE OAuth 2.0，配合 Quick Tunnel 或固定 Cloudflare Named Tunnel，可在浏览器和手机 Gemini App 上无缝续接同一批任务。
+- **Codex + Claude Code 多代理并发编排**
+  - 常驻 ACP 热进程池免冷启动，支持多任务并行、DAG `depends_on` 依赖编排、`git worktree` 并发隔离、合并前冲突预检、改动后 `verify_cmd` 自动验收自愈、以及 403/429 模型自动兜底切换。
+- **原生 SwiftUI macOS 控制台（`GeminiDeck`）**
+  - 实时 SSE 运行队列、日志与 Diff 追踪、一键可视化项目管理（支持原生访达新建文件夹）、代理与模型配置中心、连接与配对向导、以及菜单栏常驻提醒。
+- **3 级宿主命令权限中心与安全护栏**
+  - **底层 5 条硬红线**（毁灭性删根/家目录、磁盘擦写、Fork 炸弹、敏感凭据读取、强推 `main`/`master`）代码层永久拦截，不可覆盖。
+  - **宽松 / 标准 / 严格** 三档策略联动 11 组常用开发白名单预设（Shell 只读、Git、Make/Go、Swift、Node、Docker、Homebrew、Curl、Python/Shell 脚本等），未命中项支持实时桌面弹窗人工审批与执行审计。
+
+## 架构概览
 
 ```text
-Gemini Web / Mac App / Mobile App（两个 Google 账号）
-        │ HTTPS + OAuth 2.0（共享手动客户端，精确 Google 回调）
-        ▼
-Cloudflare Named Tunnel agentmesh-mac（agent.omji.top）
-        │ cloudflared HTTP/2 + IPv4，本机代理规则直连
-        ▼
-AgentMesh Server 127.0.0.1:57100（LaunchAgent 常驻）
-  ├── Warm ACP Pool → codex-acp / claude-agent-acp
-  ├── workspace_read / workspace_edit（项目白名单）
-  ├── shell_exec（本地 + 6 台 SSH 别名）
-  ├── browser_verify（browser-harness / Chrome CDP）
-  ├── desktop_control（codex-cu / macOS 辅助功能）
-  └── skills_use（~/.skillshub）
+Gemini Mac App (本地 MCP / stdio) ──► agentmesh stdio (薄桥接) ──┐
+                                                                 ▼
+Gemini Web / Mobile (Cloud MCP)   ──► HTTPS + OAuth 2.0 ──► agentmesh serve (127.0.0.1:57100)
+                                                              ├── Warm ACP Pool (Codex / Claude Code)
+                                                              ├── workspace_read / workspace_edit
+                                                              ├── shell_exec (3 级权限中心 + 5 条硬红线)
+                                                              ├── browser_verify / desktop_control / skills_use
+                                                              └── GeminiDeck macOS App (SSE 实时 HUD + 弹窗审批)
 ```
+
+## 快速开始
+
+### 1. 构建与启动
+
+需要 macOS（Apple Silicon 推荐）、Go 1.23+、Swift 5.9+，以及本机已登录的 `codex` / `claude` CLI。
+
+```bash
+# 初始化默认配置（生成 ~/.config/agentmesh/config.json 与 0600 本地凭据）
+go run ./cmd/agentmesh init
+
+# 测试、构建并部署本机守护进程 + 原生 macOS 控制台
+make all
+```
+
+也可以直接双击打开编译生成的 `macapp/AgentMesh.app`（显示名称 **GeminiDeck**），它已内嵌后端二进制并支持在界面内完成向导配对。
+
+### 2. 接入 Gemini Mac App「本地 MCP」（推荐）
+
+打开 **Gemini Mac App → 自定义 → 关联应用 →「+ 自定义」→「本地 MCP」**：
+
+1. **名称**：`GeminiDeck`（或 `AgentMesh`）
+2. **命令**：`<你的二进制路径>/agentmesh stdio`（默认 `~/.local/state/agentmesh/bin/agentmesh stdio`，可在 App「连接与 MCP」一键复制）
+3. **权限**：勾选「授予完整文件访问权限」，使桥接器能够读取本机 `0600` 凭据并访问关联项目；所有实际终端命令仍受 GeminiDeck 权限中心管控。
+
+### 3. 接入跨端「Cloud MCP」（网页 / 手机）
+
+在 **GeminiDeck → 连接与 MCP** 中选择「零域名 Quick Tunnel」或「自有域名 / Cloudflare Tunnel」，然后按页面提示复制 MCP URL、Client ID/Secret 并回填 Google OAuth Redirect URI 即可热生效。
 
 ## 常用命令（`Makefile`）
 
 ```bash
-make deploy   # 跑 race 测试、vet、签名构建并重启本机 AgentMesh 服务
-make app      # 重新构建并启动原生 macOS 控制台 AgentMesh.app
-make doctor   # 体检 127.0.0.1:57100（含 Codex + Claude 并行与热续接）
-make all      # 一次性执行 deploy + app + doctor
+make test     # 运行全部 Go 单元测试（-race）
+make deploy   # 跑测试、签名构建并重启本机守护进程
+make app      # 构建并启动原生 macOS 控制台
+make dmg      # 打包发布用 DMG 安装镜像
+make doctor   # 端到端体检（HTTP + stdio 桥接 + Codex/Claude 并发与热续接）
+make all      # deploy + app + doctor 一条龙
 ```
 
-首次打开 App 时，在安全输入框填写本机授权口令。App 只把口令发送到本机 AgentMesh，不在 App 数据目录保存；旧 WebCodex 退路体检脚本已归档至 `legacy/webcodex/doctor.py`。
+## 安全说明
 
-- 本地凭据位于 `~/.local/state/agentmesh/auth-secret.json`（`0600`）；不要打印、提交或发送给他人。
-
-## 当前能力与边界
-
-| 能力 | 入口 | 验证状态 |
-|---|---|---|
-| 本地/SSH 命令与安全护栏 | `shell_exec` | 本地 echo 中位约 12 ms；`pub-118` 只读返回 `ssh_ok`；v3 代码层安全护栏（阻断毁灭性删除、清盘、敏感凭据访问、强推受保护分支）单测通过 |
-| 工作区批量读/编辑/结构索引 | `workspace_read` / `workspace_edit` | 批量读、临时文件写读删通过；路径白名单、符号链接反例与 v3 `repo_map` / doublestar glob 有单测 |
-| Codex + Claude 子代理编排 | `agent_run` / `agent_manage` | 实机并行返回预期标记；Codex 热续接通过；支持 ACP 预热/空闲看门狗、结构化报错码、DAG + verify 自动验收自愈、模型自动兜底、Worktree 预检/合并/清理及双向人工审批中心（默认 fail-closed） |
-| Chrome 页面验收 | `browser_verify` | `tabs` / `eval` / `console` / `screenshot` 通过；依赖 browser-harness 守护进程与本机 TCC 权限 |
-| macOS 桌面验收 | `desktop_control` | Finder 截图压缩通过；依赖 codex-cu 与辅助功能；已补桥接层单测 |
-| SkillHub | `skills_use` | `browser-harness` 索引命中；按节读取与路径安全边界已补单测 |
-| 多账号 OAuth | `agentmesh oauth stats` | 当前 1 个客户端、2 个已登记 Google 回调、2 个有效刷新令牌 |
-
-**重要限制**
-
-- AgentMesh 主二进制需在 macOS「隐私与安全性」中获得 **完全磁盘访问权限**（或至少允许访问“文稿”文件夹）。二进制已用固定 Apple Development 身份签名，后续重建应使用 `make deploy`（底层调用 `scripts/build-agentmesh.sh`），授权可跨重建保留。
-- `browser-harness` 需要本机 Chrome 的远程调试已开启并保持守护进程运行；首次配置或重启后可用 `browser-harness doctor --json` 检查。
-- `shell_exec` 是用户权限的 Shell，不是隔离沙箱；写操作、删除、重启服务前必须确认。
-- `workspace_read` / `workspace_edit` 有项目根目录白名单；批量编辑逐文件原子写，不保证跨文件事务。
-- 当前只启用 `codex-cu` 作为桌面桥，其他可选 MCP 桥默认不加载。
-
-## 关键路径
-
-| 组件 | 路径 |
-|---|---|
-| 统一构建入口 | `Makefile` |
-| AgentMesh 源码 | `cmd/agentmesh/`、`internal/` |
-| AgentMesh 二进制 | `~/.local/state/agentmesh/bin/agentmesh` |
-| AgentMesh 配置 | `~/.config/agentmesh/config.json` |
-| AgentMesh 运行状态 | `~/.local/state/agentmesh/`（`0600`，含 OAuth 状态与运行轨迹） |
-| AgentMesh LaunchAgent | `~/Library/LaunchAgents/local.zhuanz.agentmesh.plist` |
-| Tunnel LaunchAgent | `~/Library/LaunchAgents/local.zhuanz.agentmesh-tunnel.plist` |
-| Tunnel 配置 | `~/.config/agentmesh/cloudflared.yml` |
-| macOS App 源码 | `macapp/AgentMeshApp/Sources/AgentMeshApp/`（按 `Models/`、`Store/`、`Views/`、`Components/` 模块化） |
-| macOS App 构建脚本 | `macapp/build-macos-app.sh` |
-| 旧 WebCodex 退路归档 | `legacy/webcodex/`（运行时 `/Applications/WebCodex Desktop.app/...`） |
-
-## 账号与运维
-
-- 重建部署：运行 `make deploy`（或 `make all` 一并重建 App 并跑体检）。固定签名可保留已有 TCC 授权。
-- 增加第 3 个 Gemini 账号：先在 Gemini 连接器页面复制该账号的 `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-...` 回调；停止 AgentMesh 服务后用 `agentmesh oauth add-redirect-uri --uri <URI>` 追加，再启动服务；用同一手动客户端登录授权。**不要重建或替换共享客户端**，否则旧令牌会被吊销。
-- OAuth 动态注册默认关闭；公共入口只接受 `agent.omji.top` 对应资源和已登记回调。
-- 修改配置 / 重新部署后检查 `curl -fsS http://127.0.0.1:57100/healthz` 与公网 `.well-known/*`、`/mcp` 未授权 401。
-
-## 文档
-
-- [Gemini 指令模板](docs/gemini-instructions.md)
-- [验收记录与实测数据](docs/changelog.md)
-- [任务跟踪](TODO.md)
-- 历史归档：[V1 技术设计](docs/archive/agentmesh-v1-design.md) · [双系统 A/B 基准报告](docs/archive/agentmesh-ab-20261217.json) · [旧 WebCodex 排障手册](legacy/webcodex/troubleshooting.md)
+- 所有本机凭据（`auth-secret.json`、`oauth-state.json`）均保存在 `~/.local/state/agentmesh/`（`0600` 权限），**严禁提交到任何仓库**。
+- `agentmesh` 底层路径与配置目录（`~/.config/agentmesh`、`~/.local/state/agentmesh`）保持向后兼容，升级到 GeminiDeck 无需重新授权或迁移配置。

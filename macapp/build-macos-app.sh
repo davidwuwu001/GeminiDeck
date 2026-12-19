@@ -7,13 +7,16 @@ build_dir="$root/AgentMeshApp/.build/release"
 app_dir="$root/AgentMesh.app"
 bundle_id="${AGENTMESH_BUNDLE_ID:-dev.agentmesh.app}"
 app_version="${AGENTMESH_VERSION:-0.4.0}"
-preferred_identity="${AGENTMESH_APP_SIGN_IDENTITY:-Apple Development: Shijian Wu (GBQBRJVSBU)}"
-
-if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$preferred_identity"; then
-    identity="$preferred_identity"
+if [[ -n "${AGENTMESH_APP_SIGN_IDENTITY:-}" ]]; then
+    identity="$AGENTMESH_APP_SIGN_IDENTITY"
 else
-    identity="-"
-    echo "[build-macos-app] Signing identity not found; falling back to ad-hoc (-)"
+    detected="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n 1 || true)"
+    if [[ -n "$detected" ]]; then
+        identity="$detected"
+    else
+        identity="-"
+        echo "[build-macos-app] Signing identity not found; falling back to ad-hoc (-)"
+    fi
 fi
 
 if [[ ! -f "$root/assets/AppIcon.icns" ]]; then
@@ -51,7 +54,7 @@ cat > "$app_dir/Contents/Info.plist" <<PLIST
         <string>zh_CN</string>
         <string>en</string>
     </array>
-    <key>CFBundleDisplayName</key><string>AgentMesh</string>
+    <key>CFBundleDisplayName</key><string>GeminiDeck</string>
     <key>CFBundleExecutable</key><string>AgentMeshApp</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIdentifier</key><string>${bundle_id}</string>
