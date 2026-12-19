@@ -35,11 +35,22 @@ final class AppModel: ObservableObject {
     @Published var isSavingFallback = false
     @Published var liveText: [String: String] = [:]
     @Published var projects: [ProjectInfo] = []
+    @Published var defaultProject: String = ""
     @Published var pool: [String: Bool] = [:]
     @Published var oauth = OAuthStats(clients: 0, redirectURIs: 0, activeRefreshTokens: 0)
+    @Published var connectionInfo: ConnectionInfoPayload?
+    @Published var envTools: [EnvToolStatus] = []
+    @Published var agentConfigs: [AgentProviderConfig] = []
+    @Published var agentTestResults: [String: AgentTestResult] = [:]
     @Published var selectedSection = "overview"
     @Published var selectedRunID: String?
     @Published var showingComposer = false
+    @Published var showingOnboarding = false
+    @Published var hasCompletedOnboarding: Bool = UserDefaults.standard.bool(forKey: "agentmesh.onboarding.done")
+    @Published var managedServerRunning = false
+    @Published var tunnelRunning = false
+    @Published var tunnelStatus = "未启动"
+    @Published var tunnelURL = ""
     @Published var isSubmitting = false
     @Published var cancellingRunIDs: Set<String> = []
     @Published var errorMessage: String?
@@ -49,14 +60,16 @@ final class AppModel: ObservableObject {
     @Published var streamLabel = "事件流连接中"
     @Published var lastRefresh: Date?
 
-    private let baseURL = URL(string: "http://127.0.0.1:57100")!
-    private let session: URLSession
+    let baseURL = URL(string: "http://127.0.0.1:57100")!
+    let session: URLSession
+    let runtime = RuntimeManager()
     private var refreshTask: Task<Void, Never>?
     private var streamTask: Task<Void, Never>?
     private var debounceTask: Task<Void, Never>?
     private var pendingRequestID: String?
     private var pendingFingerprint: String?
     private var lastAuthAttempt: Date?
+    private var didInitialControlPlaneLoad = false
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -64,6 +77,15 @@ final class AppModel: ObservableObject {
         configuration.httpShouldSetCookies = true
         configuration.connectionProxyDictionary = [:]
         session = URLSession(configuration: configuration, delegate: LocalOnlySessionDelegate(), delegateQueue: nil)
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.runtime.shutdownAll()
+            }
+        }
         loadProjects()
         refreshNow()
     }
@@ -71,6 +93,12 @@ final class AppModel: ObservableObject {
     deinit {
         refreshTask?.cancel()
         streamTask?.cancel()
+    }
+
+    func markOnboardingDone() {
+        hasCompletedOnboarding = true
+        UserDefaults.standard.set(true, forKey: "agentmesh.onboarding.done")
+        showingOnboarding = false
     }
 
     func refreshNow() {
@@ -94,15 +122,25 @@ final class AppModel: ObservableObject {
     func authenticateAndRefresh() async {
         DesktopNotifier.ensureAuthorized()
         connectionState = .connecting
+        let startedEmbedded = await runtime.startEmbeddedServerIfNeeded(healthURL: baseURL.appending(path: "/healthz"))
+        managedServerRunning = runtime.isManagingServer || startedEmbedded
         let secretURL = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: ".local/state/agentmesh/auth-secret.json")
         if let data = try? Data(contentsOf: secretURL),
            let secret = try? JSONDecoder().decode(LocalSecret.self, from: data) {
             await authenticate(with: secret.adminPassphrase)
+            if connectionState == .connected && !didInitialControlPlaneLoad {
+                didInitialControlPlaneLoad = true
+                await refreshControlPlane()
+            }
             return
         }
         if let saved = KeychainStore.load(), !saved.isEmpty {
             await authenticate(with: saved)
+            if connectionState == .connected && !didInitialControlPlaneLoad {
+                didInitialControlPlaneLoad = true
+                await refreshControlPlane()
+            }
             return
         }
         connectionState = .needsPermission

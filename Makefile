@@ -1,4 +1,4 @@
-.PHONY: test vet build deploy app doctor all
+.PHONY: test vet build deploy app dmg doctor all
 
 PATH := /opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$(PATH)
 export PATH
@@ -20,7 +20,9 @@ deploy: build
 app:
 	pkill -x AgentMeshApp || true
 	./macapp/build-macos-app.sh
-	open ./macapp/AgentMesh.app
+
+dmg:
+	./scripts/build-dmg.sh
 
 doctor:
 	python3 scripts/agentmesh-doctor.py --agents

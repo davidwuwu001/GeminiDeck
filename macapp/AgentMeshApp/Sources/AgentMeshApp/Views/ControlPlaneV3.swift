@@ -86,7 +86,8 @@ struct MergeReceipt: Decodable {
 // MARK: - Keychain 持久化（可选保存本机授权口令）
 
 enum KeychainStore {
-    private static let service = "com.zhuanz.agentmesh.console"
+    private static let service = "dev.agentmesh.console"
+    private static let legacyService = "com.zhuanz.agentmesh.console"
     private static let account = "admin_passphrase"
 
     static func save(_ value: String) {
@@ -103,9 +104,16 @@ enum KeychainStore {
     }
 
     static func load() -> String? {
+        if let value = load(service: service) {
+            return value
+        }
+        return load(service: legacyService)
+    }
+
+    private static func load(service target: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
+            kSecAttrService as String: target,
             kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
@@ -117,12 +125,14 @@ enum KeychainStore {
     }
 
     static func delete() {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(query as CFDictionary)
+        for target in [service, legacyService] {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: target,
+                kSecAttrAccount as String: account,
+            ]
+            SecItemDelete(query as CFDictionary)
+        }
     }
 }
 

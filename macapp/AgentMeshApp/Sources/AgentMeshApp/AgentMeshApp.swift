@@ -50,7 +50,8 @@ struct ContentView: View {
                     switch model.selectedSection {
                     case "runs": RunsView()
                     case "projects": ProjectsView()
-                    case "fallback": FallbackSettingsView()
+                    case "agents": AgentsView()
+                    case "connection": ConnectionView()
                     case "diagnostics": DiagnosticsView()
                     default: OverviewView()
                     }
@@ -88,6 +89,7 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $model.showingComposer) { TaskComposer() }
+            .sheet(isPresented: $model.showingOnboarding) { OnboardingView() }
         }
         .preferredColorScheme(.dark)
         .alert("请求失败", isPresented: Binding(
@@ -108,7 +110,8 @@ struct Sidebar: View {
         ("overview", "总览", "square.grid.2x2"),
         ("runs", "运行队列", "bolt.horizontal.circle"),
         ("projects", "项目", "folder"),
-        ("fallback", "模型兜底", "arrow.triangle.branch"),
+        ("agents", "代理与模型", "cpu"),
+        ("connection", "连接与 MCP", "link.circle"),
         ("diagnostics", "诊断", "waveform.path.ecg")
     ]
 

@@ -4,26 +4,69 @@ struct ProjectsView: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            PageTitle(title: "项目", subtitle: "AgentMesh 当前允许访问的工作区")
+            HStack(alignment: .center) {
+                PageTitle(title: "项目", subtitle: "AgentMesh 当前允许访问的工作区，变更后热更新生效")
+                Spacer()
+                Button {
+                    Task { await model.loadProjectsFromServer() }
+                } label: {
+                    Label("刷新", systemImage: "arrow.clockwise")
+                }
+                Button {
+                    model.pickAndAddProject()
+                } label: {
+                    Label("添加工作区", systemImage: "folder.badge.plus")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.appAccent)
+            }
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(model.projects) { project in
+                        let isDefault = model.defaultProject == project.id
                         HStack(spacing: 14) {
-                            Image(systemName: "folder.fill").foregroundStyle(Color.appAccent)
+                            Image(systemName: "folder.fill").foregroundStyle(isDefault ? Color.appAccent : Color.appBlue)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(project.name).font(.headline)
+                                HStack(spacing: 8) {
+                                    Text(project.name).font(.headline)
+                                    if isDefault {
+                                        Text("默认")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.black)
+                                            .padding(.horizontal, 7).padding(.vertical, 2)
+                                            .background(Color.appAccent)
+                                            .clipShape(Capsule())
+                                    }
+                                }
                                 Text(project.path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                             }
                             Spacer()
                             Text(project.id).font(.caption.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
+                            if !isDefault {
+                                Button("设为默认") {
+                                    Task { _ = await model.upsertProject(id: project.id, name: project.name, path: project.path, setDefault: true) }
+                                }
+                                .controlSize(.small)
+                            }
+                            Button {
+                                Task { _ = await model.deleteProject(project) }
+                            } label: {
+                                Image(systemName: "trash")
+                                    .foregroundStyle(.red.opacity(0.85))
+                            }
+                            .buttonStyle(.plain)
+                            .help("移除此工作区")
                         }
                         .padding(16).background(Color.cardBackground).clipShape(RoundedRectangle(cornerRadius: 14))
                     }
                     if model.projects.isEmpty {
-                        EmptyState(icon: "folder", title: "没有登记项目", detail: "请在 ~/.config/agentmesh/config.json 中登记工作区。")
+                        EmptyState(icon: "folder", title: "没有登记项目", detail: "点击右上角「添加工作区」选择本地代码目录即可立即生效。")
                     }
                 }
             }
+        }
+        .onAppear {
+            Task { await model.loadProjectsFromServer() }
         }
     }
 }
@@ -36,6 +79,11 @@ struct DiagnosticsView: View {
             HStack {
                 PageTitle(title: "诊断", subtitle: "服务、实时事件流与执行侧连接状态")
                 Spacer()
+                Button {
+                    model.showingOnboarding = true
+                } label: {
+                    Label("重新打开引导", systemImage: "sparkles")
+                }
                 Button { model.copyDiagnostics() } label: {
                     Label("复制诊断", systemImage: "doc.on.doc")
                 }
@@ -43,7 +91,9 @@ struct DiagnosticsView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    DiagnosticRow(title: "AgentMesh 服务", value: model.connectionState.label, ok: model.connectionState == .connected)
+                    DiagnosticRow(title: "AgentMesh 服务", value: "\(model.connectionState.label)（\(model.managedServerRunning ? "App 内嵌托管" : "外部服务")）", ok: model.connectionState == .connected)
+                    DiagnosticRow(title: "公网入口", value: model.connectionInfo?.publicOrigin ?? "未读取", ok: (model.connectionInfo?.publicOrigin ?? "").hasPrefix("https://"))
+                    DiagnosticRow(title: "内嵌 Tunnel", value: model.tunnelStatus, ok: model.tunnelRunning)
                     DiagnosticRow(title: "实时事件流", value: model.streamDetail, ok: model.streamLive)
                     DiagnosticRow(title: "最近刷新", value: model.lastRefreshText, ok: model.lastRefresh != nil)
                     DiagnosticRow(title: "连接方式", value: "127.0.0.1 直连 · 无代理 · 不跟随跳转", ok: true)

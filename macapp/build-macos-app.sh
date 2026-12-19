@@ -2,9 +2,19 @@
 set -euo pipefail
 
 root="${0:A:h}"
+repo_root="${root:h}"
 build_dir="$root/AgentMeshApp/.build/release"
 app_dir="$root/AgentMesh.app"
-identity="${AGENTMESH_APP_SIGN_IDENTITY:-Apple Development: Shijian Wu (GBQBRJVSBU)}"
+bundle_id="${AGENTMESH_BUNDLE_ID:-dev.agentmesh.app}"
+app_version="${AGENTMESH_VERSION:-0.4.0}"
+preferred_identity="${AGENTMESH_APP_SIGN_IDENTITY:-Apple Development: Shijian Wu (GBQBRJVSBU)}"
+
+if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$preferred_identity"; then
+    identity="$preferred_identity"
+else
+    identity="-"
+    echo "[build-macos-app] Signing identity not found; falling back to ad-hoc (-)"
+fi
 
 if [[ ! -f "$root/assets/AppIcon.icns" ]]; then
     swift "$root/make-app-icon.swift"
@@ -15,7 +25,21 @@ rm -rf "$app_dir"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 cp "$build_dir/AgentMeshApp" "$app_dir/Contents/MacOS/AgentMeshApp"
 cp "$root/assets/AppIcon.icns" "$app_dir/Contents/Resources/AppIcon.icns"
-cat > "$app_dir/Contents/Info.plist" <<'PLIST'
+
+# 内嵌 agentmesh 后端二进制，使 App 具备双击即用能力（外部已有常驻服务时会自动复用）。
+if [[ "${AGENTMESH_SKIP_EMBED_SERVER:-0}" != "1" ]]; then
+    export PATH="/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$PATH"
+    if command -v go >/dev/null 2>&1; then
+        echo "[build-macos-app] Embedding agentmesh server binary..."
+        (cd "$repo_root" && go build -o "$app_dir/Contents/Resources/agentmesh" ./cmd/agentmesh)
+        chmod 755 "$app_dir/Contents/Resources/agentmesh"
+    elif [[ -x "$HOME/.local/state/agentmesh/bin/agentmesh" ]]; then
+        cp "$HOME/.local/state/agentmesh/bin/agentmesh" "$app_dir/Contents/Resources/agentmesh"
+        chmod 755 "$app_dir/Contents/Resources/agentmesh"
+    fi
+fi
+
+cat > "$app_dir/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -23,11 +47,11 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
     <key>CFBundleDisplayName</key><string>AgentMesh</string>
     <key>CFBundleExecutable</key><string>AgentMeshApp</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
-    <key>CFBundleIdentifier</key><string>com.zhuanz.agentmesh.app</string>
+    <key>CFBundleIdentifier</key><string>${bundle_id}</string>
     <key>CFBundleName</key><string>AgentMesh</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>${app_version}</string>
+    <key>CFBundleVersion</key><string>4</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppTransportSecurity</key>
@@ -37,5 +61,8 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+
 codesign --force --deep --timestamp=none --sign "$identity" "$app_dir"
-open "$app_dir"
+if [[ "${AGENTMESH_NO_OPEN:-0}" != "1" ]]; then
+    open "$app_dir"
+fi
