@@ -66,6 +66,41 @@ struct ConnectionView: View {
                         )
                     }
 
+                    // 1.5 本地 MCP（Gemini Mac App 零隧道直连）
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Label("本地 MCP（Gemini Mac App 零隧道直连，推荐本机使用）", systemImage: "bolt.horizontal.circle")
+                                .font(.headline)
+                            Spacer()
+                            Text("共享 HUD 与 3 级权限中心")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.green.opacity(0.16))
+                                .foregroundStyle(.green)
+                                .clipShape(Capsule())
+                        }
+
+                        let stdioCmd = info?.localStdioCommand ?? "\(NSHomeDirectory())/.local/state/agentmesh/bin/agentmesh stdio"
+                        copyableRow(label: "启动命令", value: stdioCmd, masked: false)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("接入步骤：打开 Gemini Mac App → 自定义 → 关联应用 →「+ 自定义」→ 切换到「本地 MCP」：")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text("1. 名称填 AgentMesh，命令粘贴上方启动命令。")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Text("2. 勾选「授予完整文件访问权限」（允许读取本机 auth-secret.json 与跨项目代码，实际命令执行仍受本应用 3 级权限中心管控）。")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Text("3. 本机直连无需公网域名/Tunnel/OAuth；如需在手机或网页版 Gemini 远程调度，继续配置下方 Cloud MCP 即可双端共享状态。")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(18)
+                    .background(Color.cardBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.green.opacity(0.25)))
+
                     // 2. 公网入口与 Tunnel 托管
                     VStack(alignment: .leading, spacing: 12) {
                         Label("步骤 1：公网 HTTPS 通道", systemImage: "network")

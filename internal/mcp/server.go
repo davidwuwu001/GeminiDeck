@@ -32,10 +32,21 @@ type rpcRequest struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 }
 
+type ToolAnnotations struct {
+	Title           string `json:"title,omitempty"`
+	ReadOnlyHint    *bool  `json:"readOnlyHint,omitempty"`
+	DestructiveHint *bool  `json:"destructiveHint,omitempty"`
+	IdempotentHint  *bool  `json:"idempotentHint,omitempty"`
+	OpenWorldHint   *bool  `json:"openWorldHint,omitempty"`
+}
+
+func boolPtr(v bool) *bool { return &v }
+
 type ToolDef struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"inputSchema"`
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	InputSchema map[string]any   `json:"inputSchema"`
+	Annotations *ToolAnnotations `json:"annotations,omitempty"`
 }
 
 type Server struct {
@@ -103,6 +114,10 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		s.auth.WriteUnauthorized(w)
 		return
 	}
+	s.handlePostAuthorized(w, r)
+}
+
+func (s *Server) handlePostAuthorized(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4*1024*1024))
 	if err != nil {
 		writeRPCError(w, nil, -32700, "failed to read body")
@@ -129,7 +144,7 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.Unmarshal(req.Params, &params)
 		ver := params.ProtocolVersion
-		if ver != "2025-11-25" && ver != "2025-06-18" && ver != "2025-03-26" {
+		if ver != "2026-07-28" && ver != "2025-11-25" && ver != "2025-06-18" && ver != "2025-03-26" {
 			ver = "2025-03-26"
 		}
 		writeRPCResult(w, req.ID, map[string]any{
@@ -172,6 +187,7 @@ func (s *Server) Tools() []ToolDef {
 		{
 			Name:        "agent_run",
 			Description: "Dispatch 1..N parallel local Codex/Claude subagents with Smart-Sync wait (default 35s) and optional git worktree isolation.",
+			Annotations: &ToolAnnotations{Title: "Dispatch Coding Subagents", ReadOnlyHint: boolPtr(false), DestructiveHint: boolPtr(false), IdempotentHint: boolPtr(false), OpenWorldHint: boolPtr(true)},
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"tasks"},
@@ -206,6 +222,7 @@ func (s *Server) Tools() []ToolDef {
 		{
 			Name:        "agent_manage",
 			Description: "Manage subagent runs: wait (min 15s), resume, steer, diff, log, merge/cleanup worktree, cancel, or list.",
+			Annotations: &ToolAnnotations{Title: "Manage Subagent Runs", ReadOnlyHint: boolPtr(false), DestructiveHint: boolPtr(false), IdempotentHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"action"},
@@ -227,6 +244,7 @@ func (s *Server) Tools() []ToolDef {
 		{
 			Name:        "workspace_read",
 			Description: "Batch parallel read-only inspection: projects, repo_map, glob, rg, sliced read, git_status, git_diff, git_log.",
+			Annotations: &ToolAnnotations{Title: "Read Workspace & Git", ReadOnlyHint: boolPtr(true), DestructiveHint: boolPtr(false), IdempotentHint: boolPtr(true), OpenWorldHint: boolPtr(false)},
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"ops"},
@@ -255,6 +273,7 @@ func (s *Server) Tools() []ToolDef {
 		{
 			Name:        "workspace_edit",
 			Description: "Atomic batch file edits (replace/write/delete) with optional expected_sha256 guard for docs, configs, and quick fixes.",
+			Annotations: &ToolAnnotations{Title: "Edit Workspace Files", ReadOnlyHint: boolPtr(false), DestructiveHint: boolPtr(true), IdempotentHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"edits"},
@@ -282,6 +301,7 @@ func (s *Server) Tools() []ToolDef {
 		{
 			Name:        "shell_exec",
 			Description: fmt.Sprintf("Fast local shell or direct SSH (pass host: %s). Long commands return job_id for poll/cancel.", strings.Join(s.cfg.SSHHosts, "/")),
+			Annotations: &ToolAnnotations{Title: "Run Shell / SSH Command", ReadOnlyHint: boolPtr(false), DestructiveHint: boolPtr(true), IdempotentHint: boolPtr(false), OpenWorldHint: boolPtr(true)},
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -299,6 +319,7 @@ func (s *Server) Tools() []ToolDef {
 		{
 			Name:        "browser_verify",
 			Description: "Background Chrome CDP control via browser-harness: list tabs, eval JS, run script, or capture compressed screenshot.",
+			Annotations: &ToolAnnotations{Title: "Verify Browser via CDP", ReadOnlyHint: boolPtr(false), DestructiveHint: boolPtr(false), IdempotentHint: boolPtr(false), OpenWorldHint: boolPtr(true)},
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"action"},
@@ -314,6 +335,7 @@ func (s *Server) Tools() []ToolDef {
 		{
 			Name:        "desktop_control",
 			Description: "Background macOS native app automation via persistent codex-cu: state, js, screenshot (compressed), reset.",
+			Annotations: &ToolAnnotations{Title: "Control macOS Desktop App", ReadOnlyHint: boolPtr(false), DestructiveHint: boolPtr(false), IdempotentHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"action"},
@@ -328,6 +350,7 @@ func (s *Server) Tools() []ToolDef {
 		{
 			Name:        "skills_use",
 			Description: "Search index or read specific section of local ~/.skillshub skills.",
+			Annotations: &ToolAnnotations{Title: "Search & Read Local Skills", ReadOnlyHint: boolPtr(true), DestructiveHint: boolPtr(false), IdempotentHint: boolPtr(true), OpenWorldHint: boolPtr(false)},
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"action"},
@@ -345,6 +368,7 @@ func (s *Server) Tools() []ToolDef {
 		tools = append(tools, ToolDef{
 			Name:        "host_probe",
 			Description: "Diagnostic probe for host response_mode (text_only/structured_only/both) and timeout/SSE limits.",
+			Annotations: &ToolAnnotations{Title: "Diagnostic Host Probe", ReadOnlyHint: boolPtr(true), DestructiveHint: boolPtr(false), IdempotentHint: boolPtr(true), OpenWorldHint: boolPtr(false)},
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

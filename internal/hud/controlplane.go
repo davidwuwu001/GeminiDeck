@@ -285,6 +285,11 @@ func (h *Handler) handleConnectionGet(w http.ResponseWriter, r *http.Request) {
 	snap := h.mgr.ConfigSnapshot()
 	info := h.auth.ConnectionInfo()
 	info["listen_addr"] = snap.ListenAddr
+	binPath := filepath.Join(snap.StateDir, "bin", "agentmesh")
+	if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
+		binPath = exe
+	}
+	info["local_stdio_command"] = binPath + " stdio"
 	info["ssh_hosts"] = nonNilStrings(snap.SSHHosts)
 	info["skills_roots"] = nonNilStrings(snap.SkillsRoots)
 	info["browser_harness_bin"] = snap.BrowserHarness

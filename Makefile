@@ -25,6 +25,6 @@ dmg:
 	./scripts/build-dmg.sh
 
 doctor:
-	python3 scripts/agentmesh-doctor.py --agents
+	python3 scripts/agentmesh-doctor.py --stdio --agents
 
 all: deploy app doctor

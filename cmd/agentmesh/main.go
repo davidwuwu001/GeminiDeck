@@ -32,6 +32,8 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		cmdServe(os.Args[2:])
+	case "stdio":
+		cmdStdio(os.Args[2:])
 	case "init":
 		cmdInit(os.Args[2:])
 	case "oauth":
@@ -51,6 +53,7 @@ func usage() {
 Usage:
   agentmesh init [--config PATH]
   agentmesh serve [--config PATH]
+  agentmesh stdio [--config PATH] [--standalone] [--no-autostart]
   agentmesh oauth add-redirect-uri --uri URL [--client-id ID] [--config PATH]
   agentmesh oauth stats [--config PATH]
   agentmesh version

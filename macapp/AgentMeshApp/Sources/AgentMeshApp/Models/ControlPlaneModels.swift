@@ -154,6 +154,7 @@ struct ConnectionInfoPayload: Decodable, Equatable {
     let mcpURL: String
     let hudURL: String
     let listenAddr: String
+    let localStdioCommand: String?
     let clientID: String
     let clientSecret: String
     let redirectURIs: [String]
@@ -170,6 +171,7 @@ struct ConnectionInfoPayload: Decodable, Equatable {
         case mcpURL = "mcp_url"
         case hudURL = "hud_url"
         case listenAddr = "listen_addr"
+        case localStdioCommand = "local_stdio_command"
         case clientID = "client_id"
         case clientSecret = "client_secret"
         case redirectURIs = "redirect_uris"
