@@ -70,6 +70,7 @@ struct RunSnapshot: Identifiable, Decodable {
     let changeWarning: String?
     let verify: VerifyInfo?
     let timings: TimingInfo?
+    let fallbackHistory: [String]?
 
     var id: String { runID }
     var active: Bool { status == "running" || status == "starting" }
@@ -118,6 +119,7 @@ struct RunSnapshot: Identifiable, Decodable {
         case changeScope = "change_scope"
         case changeWarning = "change_warning"
         case verify, timings
+        case fallbackHistory = "fallback_history"
     }
 }
 
@@ -253,6 +255,8 @@ final class AppModel: ObservableObject {
     @Published var connectionState: ConnectionState = .connecting
     @Published var runs: [RunSnapshot] = []
     @Published var pendingPermissions: [PendingPermission] = []
+    @Published var fallbackConfigs: [AgentFallbackConfig] = []
+    @Published var isSavingFallback = false
     @Published var liveText: [String: String] = [:]
     @Published var projects: [ProjectInfo] = []
     @Published var pool: [String: Bool] = [:]
@@ -392,6 +396,9 @@ final class AppModel: ObservableObject {
             pendingPermissions = payload.permissions ?? []
             connectionState = .connected
             lastRefresh = Date()
+            if fallbackConfigs.isEmpty {
+                Task { await loadFallbackConfigs() }
+            }
             return true
         } catch {
             if connectionState == .connected || connectionState == .connecting {
@@ -640,6 +647,44 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func loadFallbackConfigs() async {
+        do {
+            let (data, response) = try await session.data(from: baseURL.appending(path: "/hud/api/fallback"))
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return }
+            let payload = try JSONDecoder().decode(FallbackConfigPayload.self, from: data)
+            fallbackConfigs = payload.agents
+        } catch {
+            // 静默忽略后台刷新失败，由界面手动重试提示
+        }
+    }
+
+    @discardableResult
+    func saveFallbackConfigs(_ agents: [AgentFallbackConfig]) async -> Bool {
+        guard !isSavingFallback else { return false }
+        isSavingFallback = true
+        defer { isSavingFallback = false }
+        do {
+            var request = URLRequest(url: baseURL.appending(path: "/hud/api/fallback"))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(FallbackConfigPayload(agents: agents))
+            let (data, response) = try await session.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200 else {
+                let msg = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                errorMessage = msg?.isEmpty == false ? msg : "保存模型兜底配置失败（HTTP \(code)）"
+                return false
+            }
+            let payload = try JSONDecoder().decode(FallbackConfigPayload.self, from: data)
+            fallbackConfigs = payload.agents
+            notice = "模型兜底策略已保存并热更新生效"
+            return true
+        } catch {
+            errorMessage = "保存模型兜底配置失败：\(error.localizedDescription)"
+            return false
+        }
+    }
+
     func copyDiagnostics() {
         let lines = [
             "服务: \(connectionState.label)",
@@ -687,6 +732,7 @@ struct ContentView: View {
                     switch model.selectedSection {
                     case "runs": RunsView()
                     case "projects": ProjectsView()
+                    case "fallback": FallbackSettingsView()
                     case "diagnostics": DiagnosticsView()
                     default: OverviewView()
                     }
@@ -743,6 +789,7 @@ struct Sidebar: View {
         ("overview", "总览", "square.grid.2x2"),
         ("runs", "运行队列", "bolt.horizontal.circle"),
         ("projects", "项目", "folder"),
+        ("fallback", "模型兜底", "arrow.triangle.branch"),
         ("diagnostics", "诊断", "waveform.path.ecg")
     ]
 
@@ -1377,6 +1424,18 @@ struct RunDetailView: View {
                                 Text(out)
                                     .font(.system(.caption, design: .monospaced))
                                     .textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+
+                if let history = run.fallbackHistory, !history.isEmpty {
+                    DetailSection(title: "已自动兜底") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(history, id: \.self) { step in
+                                Label(step, systemImage: "arrow.triangle.branch")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.orange)
                             }
                         }
                     }

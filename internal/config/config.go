@@ -28,16 +28,18 @@ type Project struct {
 }
 
 type AgentProvider struct {
-	GitHubProxy   string   `json:"github_proxy,omitempty"`
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Engine        string   `json:"engine"`
-	ACPCommand    string   `json:"acp_command"`
-	ACPArgs       []string `json:"acp_args,omitempty"`
-	CLICommand    string   `json:"cli_command"`
-	DefaultModel  string   `json:"default_model,omitempty"`
-	DefaultMode   string   `json:"default_mode,omitempty"`
-	AllowFallback bool     `json:"allow_fallback"`
+	GitHubProxy    string   `json:"github_proxy,omitempty"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Engine         string   `json:"engine"`
+	ACPCommand     string   `json:"acp_command"`
+	ACPArgs        []string `json:"acp_args,omitempty"`
+	CLICommand     string   `json:"cli_command"`
+	DefaultModel   string   `json:"default_model,omitempty"`
+	FallbackModels []string `json:"fallback_models,omitempty"`
+	FallbackAgent  string   `json:"fallback_agent,omitempty"`
+	DefaultMode    string   `json:"default_mode,omitempty"`
+	AllowFallback  bool     `json:"allow_fallback"`
 }
 
 type PluginConfig struct {
@@ -50,6 +52,7 @@ type PluginConfig struct {
 }
 
 type Config struct {
+	ConfigPath     string          `json:"-"`
 	ListenAddr     string          `json:"listen_addr"`
 	PublicOrigin   string          `json:"public_origin"`
 	StateDir       string          `json:"state_dir"`
@@ -158,6 +161,7 @@ func Load(path string) (*Config, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	cfg.ConfigPath = path
 	return cfg, nil
 }
 
@@ -165,6 +169,7 @@ func Save(path string, cfg *Config) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
+	cfg.ConfigPath = path
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

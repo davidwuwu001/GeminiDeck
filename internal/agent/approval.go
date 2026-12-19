@@ -73,29 +73,62 @@ func (mgr *Manager) hasHUDSubscribers() bool {
 	return len(mgr.subscribers) > 0
 }
 
-func (mgr *Manager) findRunIDBySession(sessionID string) string {
+func (mgr *Manager) findRunBySession(sessionID string) *RunRecord {
 	if sessionID == "" {
-		return ""
+		return nil
 	}
 	mgr.mu.RLock()
 	defer mgr.mu.RUnlock()
 	for _, rec := range mgr.runs {
 		rec.mu.Lock()
 		match := rec.SessionID == sessionID && (rec.Status == "running" || rec.Status == "starting")
-		id := rec.ID
 		rec.mu.Unlock()
 		if match {
-			return id
+			return rec
 		}
+	}
+	return nil
+}
+
+func (mgr *Manager) findRunIDBySession(sessionID string) string {
+	if rec := mgr.findRunBySession(sessionID); rec != nil {
+		return rec.ID
 	}
 	return ""
 }
 
-func (mgr *Manager) handleACPPermission(providerID string, rawParams json.RawMessage) map[string]any {
-	if !mgr.hasHUDSubscribers() {
-		return cancelledPermissionOutcome()
+func selectAllowOptionID(options []PermissionOption) string {
+	// 优先选择明确的 allow_once，其次匹配其他 allow（排除 reject/deny），绝不盲选 options[0]。
+	fallbackAllow := ""
+	for _, opt := range options {
+		kind := strings.ToLower(strings.TrimSpace(opt.Kind))
+		name := strings.ToLower(strings.TrimSpace(opt.Name))
+		if strings.Contains(kind, "reject") || strings.Contains(kind, "deny") || strings.Contains(name, "reject") || strings.Contains(name, "deny") {
+			continue
+		}
+		if kind == "allow_once" || strings.Contains(kind, "allow_once") {
+			return opt.OptionID
+		}
+		if fallbackAllow == "" && (strings.Contains(kind, "allow") || strings.Contains(name, "allow")) {
+			fallbackAllow = opt.OptionID
+		}
 	}
+	return fallbackAllow
+}
 
+func (mgr *Manager) recordPermissionNote(sessionID, code, detail string) {
+	rec := mgr.findRunBySession(sessionID)
+	if rec == nil {
+		return
+	}
+	note := fmt.Sprintf("%s: %s", code, detail)
+	rec.mu.Lock()
+	rec.lastPermissionIssue = note
+	rec.mu.Unlock()
+	mgr.appendEvent(rec, "system", note)
+}
+
+func (mgr *Manager) handleACPPermission(providerID string, rawParams json.RawMessage) map[string]any {
 	var parsed struct {
 		SessionID string `json:"sessionId"`
 		Title     string `json:"title"`
@@ -115,17 +148,15 @@ func (mgr *Manager) handleACPPermission(providerID string, rawParams json.RawMes
 		title = "请求执行需要人工确认的操作"
 	}
 
-	allowOptionID := ""
-	for _, opt := range parsed.Options {
-		kind := strings.ToLower(strings.TrimSpace(opt.Kind))
-		name := strings.ToLower(strings.TrimSpace(opt.Name))
-		if strings.Contains(kind, "allow_once") || strings.Contains(kind, "allow") || strings.Contains(name, "allow") {
-			allowOptionID = opt.OptionID
-			break
-		}
+	if !mgr.hasHUDSubscribers() {
+		mgr.recordPermissionNote(parsed.SessionID, "approval_unavailable", "no local HUD/App subscriber connected for: "+clipText(title, 120))
+		return cancelledPermissionOutcome()
 	}
-	if allowOptionID == "" && len(parsed.Options) > 0 {
-		allowOptionID = parsed.Options[0].OptionID
+
+	allowOptionID := selectAllowOptionID(parsed.Options)
+	if allowOptionID == "" {
+		mgr.recordPermissionNote(parsed.SessionID, "permission_denied", "no explicit allow option offered by provider for: "+clipText(title, 120))
+		return cancelledPermissionOutcome()
 	}
 
 	now := time.Now()
@@ -173,6 +204,7 @@ func (mgr *Manager) handleACPPermission(providerID string, rawParams json.RawMes
 		mgr.approvals.mu.Lock()
 		delete(mgr.approvals.pending, req.ID)
 		mgr.approvals.mu.Unlock()
+		mgr.recordPermissionNote(parsed.SessionID, "approval_timed_out", fmt.Sprintf("permission timed out after %s: %s", timeout, clipText(title, 120)))
 		mgr.broadcast(HUDUpdate{
 			Type:   "permission_resolved",
 			RunID:  req.RunID,
@@ -187,6 +219,7 @@ func (mgr *Manager) handleACPPermission(providerID string, rawParams json.RawMes
 	if allowed && entry.allowOptionID != "" {
 		return selectedPermissionOutcome(entry.allowOptionID)
 	}
+	mgr.recordPermissionNote(parsed.SessionID, "permission_denied", "rejected by local user: "+clipText(title, 120))
 	return cancelledPermissionOutcome()
 }
 

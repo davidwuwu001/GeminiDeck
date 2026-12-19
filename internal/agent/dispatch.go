@@ -153,7 +153,7 @@ func (mgr *Manager) awaitExistingRequest(ctx context.Context, requestID string, 
 	if !req.Async && waitSecs > 0 {
 		mgr.waitForRuns(ctx, recs, time.Duration(waitSecs)*time.Second, "all")
 	}
-	return mgr.runResponse(recs, requestID, req.Async), nil
+	return mgr.runResponse(recs, requestID, req.Async, req.IncludeDiff), nil
 }
 
 func runIDs(recs []*RunRecord) []string {
@@ -171,10 +171,10 @@ func firstStatusLine(s string) string {
 	return s
 }
 
-func (mgr *Manager) runResponse(recs []*RunRecord, requestID string, async bool) map[string]any {
+func (mgr *Manager) runResponse(recs []*RunRecord, requestID string, async bool, includeDiff bool) map[string]any {
 	summaries := make([]map[string]any, len(recs))
 	for idx, rec := range recs {
-		summaries[idx] = mgr.summarizeRun(rec)
+		summaries[idx] = mgr.summarizeRunWithOptions(rec, includeDiff)
 	}
 	out := map[string]any{
 		"runs":    summaries,

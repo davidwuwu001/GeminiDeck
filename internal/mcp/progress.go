@@ -40,15 +40,25 @@ func writeMessage(w http.ResponseWriter, msg any) {
 	_ = json.NewEncoder(w).Encode(msg)
 }
 
-func startProgress(w http.ResponseWriter, r *http.Request, token json.RawMessage) func() {
+func startProgress(w http.ResponseWriter, r *http.Request, token json.RawMessage, statusFn ...func() string) func() {
 	flusher, ok := w.(http.Flusher)
 	if !ok || len(token) == 0 || !strings.ContainsRune("\"-0123456789", rune(token[0])) || !acceptsStream(r.Header.Get("Accept")) {
 		return func() {}
 	}
+	var getStatus func() string
+	if len(statusFn) > 0 {
+		getStatus = statusFn[0]
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store, no-transform")
 	send := func(elapsed int) {
-		writeMessage(w, map[string]any{"jsonrpc": "2.0", "method": "notifications/progress", "params": map[string]any{"progressToken": token, "progress": elapsed, "message": fmt.Sprintf("已等待 %d 秒", elapsed)}})
+		msg := fmt.Sprintf("已等待 %d 秒", elapsed)
+		if getStatus != nil {
+			if live := strings.TrimSpace(getStatus()); live != "" {
+				msg = fmt.Sprintf("已等待 %d 秒 · %s", elapsed, live)
+			}
+		}
+		writeMessage(w, map[string]any{"jsonrpc": "2.0", "method": "notifications/progress", "params": map[string]any{"progressToken": token, "progress": elapsed, "message": msg}})
 		flusher.Flush()
 	}
 	send(0)

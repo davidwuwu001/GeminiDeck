@@ -227,6 +227,9 @@ func cmdServe(args []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	// 服务启动时即异步预热 ACP 进程，消除首单冷启动延迟。
+	agentMgr.WarmupDefaults()
+
 	go func() {
 		log.Printf("agentmesh %s listening on http://%s (public: %s)", mcp.ServerVersion, cfg.ListenAddr, cfg.PublicOrigin)
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

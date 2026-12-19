@@ -31,6 +31,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /hud/api/permissions/decide", h.handlePermissionDecide)
 	mux.HandleFunc("POST /hud/api/merge", h.handleMerge)
 	mux.HandleFunc("POST /hud/api/cleanup", h.handleCleanup)
+	mux.HandleFunc("GET /hud/api/fallback", h.handleFallbackGet)
+	mux.HandleFunc("POST /hud/api/fallback", h.handleFallbackUpdate)
 	mux.HandleFunc("GET /hud/events", h.handleSSE)
 }
 
@@ -222,6 +224,48 @@ func (h *Handler) handleCleanup(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(res)
+}
+
+func (h *Handler) handleFallbackGet(w http.ResponseWriter, r *http.Request) {
+	if !oauth.DirectLocal(r) {
+		http.Error(w, "desktop only", http.StatusForbidden)
+		return
+	}
+	if _, ok := h.auth.ValidateHUD(r); !ok {
+		h.auth.WriteUnauthorized(w)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"agents": h.mgr.GetFallbackConfigs(),
+	})
+}
+
+func (h *Handler) handleFallbackUpdate(w http.ResponseWriter, r *http.Request) {
+	if !oauth.DirectLocal(r) {
+		http.Error(w, "desktop only", http.StatusForbidden)
+		return
+	}
+	if _, ok := h.auth.ValidateHUD(r); !ok {
+		h.auth.WriteUnauthorized(w)
+		return
+	}
+	var req struct {
+		Agents []agent.AgentFallbackConfig `json:"agents"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&req); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	updated, err := h.mgr.UpdateFallbackConfigs(req.Agents)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"agents": updated,
+	})
 }
 
 func (h *Handler) handleSSE(w http.ResponseWriter, r *http.Request) {

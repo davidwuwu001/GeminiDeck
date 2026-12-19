@@ -176,9 +176,10 @@ func (s *Server) Tools() []ToolDef {
 				"type":     "object",
 				"required": []string{"tasks"},
 				"properties": map[string]any{
-					"wait_secs":  map[string]any{"type": "integer", "description": "Sync wait cap (default 35, max 55)"},
-					"async":      map[string]any{"type": "boolean", "description": "Return run IDs immediately, then use agent_manage wait."},
-					"request_id": map[string]any{"type": "string", "description": "Unique per dispatch. Reuse with identical tasks on retry."},
+					"wait_secs":    map[string]any{"type": "integer", "description": "Sync wait cap (default 35, max 55)"},
+					"async":        map[string]any{"type": "boolean", "description": "Return run IDs immediately, then use agent_manage wait."},
+					"include_diff": map[string]any{"type": "boolean", "description": "Include truncated git diff inline when tasks finish, saving a follow-up diff call."},
+					"request_id":   map[string]any{"type": "string", "description": "Unique per dispatch. Reuse with identical tasks on retry."},
 					"tasks": map[string]any{
 						"type": "array",
 						"items": map[string]any{
@@ -216,9 +217,10 @@ func (s *Server) Tools() []ToolDef {
 					"wait_secs": map[string]any{"type": "integer"},
 					"mode":      map[string]any{"type": "string", "enum": []string{"all", "any"}},
 					"tail":      map[string]any{"type": "integer"},
-					"dry_run":   map[string]any{"type": "boolean"},
-					"squash":    map[string]any{"type": "boolean"},
-					"cleanup":   map[string]any{"type": "boolean"},
+					"dry_run":      map[string]any{"type": "boolean"},
+					"squash":       map[string]any{"type": "boolean"},
+					"cleanup":      map[string]any{"type": "boolean"},
+					"include_diff": map[string]any{"type": "boolean", "description": "Include truncated git diff inline for wait/resume results."},
 				},
 			},
 		},
@@ -279,7 +281,7 @@ func (s *Server) Tools() []ToolDef {
 		},
 		{
 			Name:        "shell_exec",
-			Description: "Fast local shell or direct SSH (pass host: pub-118/pub-47/pub-14/pub-47-84/pub-43/pub-43-106). Long commands return job_id for poll/cancel.",
+			Description: fmt.Sprintf("Fast local shell or direct SSH (pass host: %s). Long commands return job_id for poll/cancel.", strings.Join(s.cfg.SSHHosts, "/")),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -370,7 +372,11 @@ func (s *Server) handleToolsCall(w http.ResponseWriter, r *http.Request, req rpc
 	}
 
 	ctx := r.Context()
-	finish := startProgress(w, r, params.Meta.ProgressToken)
+	var statusFn func() string
+	if params.Name == "agent_run" || params.Name == "agent_manage" {
+		statusFn = s.agents.ActiveActivitySummary
+	}
+	finish := startProgress(w, r, params.Meta.ProgressToken, statusFn)
 	defer finish()
 	var (
 		payload      any

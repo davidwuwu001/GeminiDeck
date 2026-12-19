@@ -14,7 +14,7 @@ type safetyRule struct {
 var commandSafetyRules = []safetyRule{
 	{
 		name:    "destructive root/home delete",
-		pattern: regexp.MustCompile(`(?i)\brm\s+-[a-z]*[rf][a-z]*\s+(?:/(?:\*|\s|$)|~(?:/?\s|/?$)|\$HOME(?:/?\s|/?$)|\$\{HOME\}(?:/?\s|/?$))`),
+		pattern: regexp.MustCompile(`(?i)\brm\s+(?:(?:-[a-z]*[rf][a-z]*|--recursive|--force)\s+)+(?:/(?:\*|\s|$)|~(?:/?\s|/?$)|\$HOME(?:/?\s|/?$)|\$\{HOME\}(?:/?\s|/?$))`),
 	},
 	{
 		name:    "raw disk format or wipe",
@@ -26,11 +26,11 @@ var commandSafetyRules = []safetyRule{
 	},
 	{
 		name:    "sensitive credential file access",
-		pattern: regexp.MustCompile(`(?i)(?:auth-secret\.json|oauth-state\.json|\.ssh/id_(?:rsa|ed25519|ecdsa)\b|\.aws/credentials\b)`),
+		pattern: regexp.MustCompile(`(?i)(?:auth-secret\.json|oauth-state\.json|cloudflared\.yml|\.ssh/id_(?:rsa|ed25519|ecdsa|dsa)\b|\.aws/credentials\b|\bsecurity\s+find-(?:generic|internet)-password\b)`),
 	},
 	{
 		name:    "force push to protected branch",
-		pattern: regexp.MustCompile(`(?i)\bgit\s+push\b[^\n]*(?:--force\b|-f\b)[^\n]*\b(?:main|master)\b`),
+		pattern: regexp.MustCompile(`(?i)\bgit\s+push\b[^\n]*(?:(?:--force(?:-with-lease)?\b|-f\b)[^\n]*\b(?:main|master)\b|\+(?:HEAD:)?(?:main|master)\b)`),
 	},
 }
 

@@ -625,6 +625,22 @@ func (pool *ACPPool) Acquire(provider config.AgentProvider) (*acpProcess, func()
 	return proc, release, nil
 }
 
+func (pool *ACPPool) Invalidate(providerID string, proc *acpProcess) {
+	if proc == nil {
+		return
+	}
+	pool.mu.Lock()
+	if pool.procs[providerID] == proc {
+		if proc.idle != nil {
+			proc.idle.Stop()
+			proc.idle = nil
+		}
+		delete(pool.procs, providerID)
+	}
+	pool.mu.Unlock()
+	proc.Close()
+}
+
 func (pool *ACPPool) Status() map[string]bool {
 	pool.mu.Lock()
 	defer pool.mu.Unlock()
